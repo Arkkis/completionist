@@ -29,8 +29,10 @@ key=F7
 
 (`F1`..`F12`, a letter or digit, or a virtual-key code like `0x77`.) The plugin logs to `gta3-100.log`.
 
-Co-op: the guest runs no mission script, so its own counts mean nothing. When `coop3.asi` exports `CoopIsGuest`,
-`CoopChecklistRow` and `CoopChecklistPercent`, a guest shows the host's checklist; without them each side shows its own.
+Co-op: the guest runs no mission script, so its own counts mean nothing. The plugin is a co-op extra
+(`include/coop_plugin.h`, copied from `gta-coop-core`: feature bit 16, block tag 128): the host sends its counts twice
+a second and a guest that has them shows the host's checklist, titled "(HOST)". Both players need the plugin; without
+co-op, or with it on one side only, each side shows its own game.
 
 ## Build and test
 

@@ -1,6 +1,5 @@
 // gta3-100.cpp -- the 100% checklist for GTA III 1.0: what is left for 100%, drawn over the game while a key toggles it.
-// Unfinished rows first, finished ones green at the bottom. Beside coop3.asi a co-op guest shows the host's progress
-// (the guest runs no script, so its own flags say nothing); alone, or as host, the game's own.
+// Unfinished rows first, finished ones green at the bottom. Beside coop3.asi a co-op guest shows the host's progress.
 #include "../src/patch.h"
 #include <windows.h>
 #include <stdio.h>
@@ -101,38 +100,97 @@ OwnRow(int row, int *done, int *total, const char **where)
 	return nullptr;
 }
 
-// ---- co-op: coop3.asi's exports, when it carries them ----
-// int CoopIsGuest(void); const char *CoopChecklistRow(int row, int *done, int *total, const char **where); float CoopChecklistPercent(void)
-// (the host's rows and percentage, kept by the co-op mod for its guest); without them every side shows its own game.
-typedef int (*IsGuestFn)(void);
-typedef const char *(*RowFn)(int, int*, int*, const char**);
-typedef float (*PercentFn)(void);
-static IsGuestFn coopIsGuest;
-static RowFn coopRow;
-static PercentFn coopPercent;
-
-static void
-FindCoop(void)
-{
-	HMODULE coop = GetModuleHandleA("coop3.asi");
-	if(!coop) return;
-	coopIsGuest = (IsGuestFn)GetProcAddress(coop, "CoopIsGuest");
-	coopRow = (RowFn)GetProcAddress(coop, "CoopChecklistRow");
-	coopPercent = (PercentFn)GetProcAddress(coop, "CoopChecklistPercent");
-	Log("coop3.asi found: %s", coopIsGuest && coopRow && coopPercent ? "guest shows the host's progress" : "no checklist exports, own progress on both sides");
-}
+// ---- co-op: an extra of coop3.asi (include/coop_plugin.h, its docs/PLUGINS.md) ----
+// The guest runs no mission script, so its own counts mean nothing: the host sends its counts and percentage in a block of the
+// state packet (twice a second: a lost packet is made good by the next), and a guest with them shows the host's checklist.
+// Without co-op, or the other player lacking this plugin, each side shows its own game.
+#include "../include/coop_plugin.h"
+enum { FEATURE_BIT = 16, BLOCK_TAG = 128, BLOCK_ROWS = 40, SEND_MS = 500 };
+static const CoopApi *coop;
+static int32_t coopId = -1;
+static struct { bool valid; int n; uint8_t done[BLOCK_ROWS]; float percent; } hostRows;
 
 static bool
 AsGuest(void)
 {
-	return coopIsGuest && coopRow && coopPercent && coopIsGuest();
+	return coop && coopId >= 0 && coop->role() == COOP_ROLE_GUEST && coop->peerHasMe(coopId) && hostRows.valid;
 }
 
 static const char*
 Row(int row, int *done, int *total, const char **where)
 {
-	if(AsGuest()) return coopRow(row, done, total, where);
-	return OwnRow(row, done, total, where);
+	const char *name = OwnRow(row, done, total, where);	// the names and totals are the game's: the same on both sides
+	if(name && AsGuest()) *done = row < hostRows.n ? hostRows.done[row] : 0;
+	return name;
+}
+
+static float
+OwnPercent(void)
+{
+	return PROGRESS_TOTAL > 0 ? PROGRESS_MADE * 100.0f / PROGRESS_TOTAL : 0;
+}
+
+static int32_t COOP_PLUGIN_CALL
+FillBlock(uint8_t *out, int32_t cap)
+{
+	static uint32_t last;
+	if(coop->role() != COOP_ROLE_HOST) return 0;
+	uint32_t now = coop->nowMs();
+	if(last && (int32_t)(now - last) < SEND_MS) return 0;
+	int n = 0, done, total;
+	const char *where;
+	while(n < BLOCK_ROWS && OwnRow(n, &done, &total, &where)) n++;
+	if(2 + n + 2 > cap) return 0;
+	last = now;
+	uint16_t pct = (uint16_t)(OwnPercent() * 100.0f);
+	out[0] = 1;	// this block's version
+	out[1] = (uint8_t)n;
+	for(int i = 0; i < n; i++){
+		OwnRow(i, &done, &total, &where);
+		out[2 + i] = (uint8_t)Clamp(done, 0, 255);
+	}
+	memcpy(out + 2 + n, &pct, 2);
+	return 2 + n + 2;
+}
+
+static void COOP_PLUGIN_CALL
+ApplyBlock(const uint8_t *data, int32_t len)
+{
+	if(len < 2 || data[0] != 1 || data[1] > BLOCK_ROWS || len < 2 + data[1] + 2) return;
+	if(!hostRows.valid) Log("the host's checklist arrived: %d rows", data[1]);
+	hostRows.n = data[1];
+	memcpy(hostRows.done, data + 2, hostRows.n);
+	uint16_t pct;
+	memcpy(&pct, data + 2 + hostRows.n, 2);
+	hostRows.percent = pct / 100.0f;
+	hostRows.valid = true;
+}
+
+static void COOP_PLUGIN_CALL
+LinkEvent(int32_t event)
+{
+	if(event == COOP_LINK_LOST || event == COOP_LINK_ROLE_NONE) hostRows.valid = false;
+}
+
+extern "C" __declspec(dllexport) void COOP_PLUGIN_CALL
+CoopPluginInit(CoopPluginApiFn api)
+{
+	coop = api(COOP_PLUGIN_INTERFACE);
+	if(!coop){
+		Log("co-op serves no interface %d: each side shows its own checklist", COOP_PLUGIN_INTERFACE);
+		return;
+	}
+	static CoopPluginDesc desc;
+	desc.interfaceVersion = COOP_PLUGIN_INTERFACE;
+	desc.size = sizeof(desc);
+	desc.name = "gta3-100";
+	desc.featureBit = FEATURE_BIT;
+	desc.blockTag = BLOCK_TAG;
+	desc.link = LinkEvent;
+	desc.fillBlock = FillBlock;
+	desc.applyBlock = ApplyBlock;
+	coopId = coop->registerPlugin(&desc);
+	Log(coopId >= 0 ? "co-op extra registered: a guest shows the host's checklist" : "co-op refused the extra (its log says why): own checklist on each side");
 }
 
 // ---- the overlay ----
@@ -176,7 +234,7 @@ Draw(void)
 		l.name = names[n];
 		lines[n++] = l;
 	}
-	float pct = AsGuest() ? coopPercent() : PROGRESS_TOTAL > 0 ? PROGRESS_MADE * 100.0f / PROGRESS_TOTAL : 0;
+	float pct = AsGuest() ? hostRows.percent : OwnPercent();
 
 	float left = 70*sx, right = 570*sx, top = 24*sy, rowH = 15*sy;
 	CRect box = { left - 10*sx, top + (40 + n*15 + 8)*sy, right + 10*sx, top - 8*sy };
@@ -228,11 +286,7 @@ Draw(void)
 static void
 DrawFontsHook(void)
 {
-	static bool held, lookedForCoop;
-	if(!lookedForCoop){	// coop3.asi may load after us: every plugin is in by the first draw
-		lookedForCoop = true;
-		FindCoop();
-	}
+	static bool held;
 	bool down = OurWindowInFront() && (GetAsyncKeyState(toggleKey) & 0x8000);
 	if(down && !held) shown = !shown;
 	held = down;
