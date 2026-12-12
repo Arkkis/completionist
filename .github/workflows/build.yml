@@ -1,0 +1,77 @@
+# Builds completionist-iii.asi and completionist-vc.asi and their zips on every commit that touches the plugin's code.
+# Version: VERSION (semver, checked); the artifact is named <VERSION>+g<commit>, semver build metadata.
+# A push to main also releases: v<VERSION> when CHANGELOG.md has its heading and nothing under Unreleased (once per version),
+# else the prerelease v<VERSION>-dev.<run> (only the newest kept). VERSION is the version being worked on: bump it after a release.
+name: build
+on:
+  push:
+    paths: &code [iii/**, vc/**, src/**, include/**, tools/build.sh, tools/package.sh, VERSION, CHANGELOG.md, README.md, .github/workflows/build.yml]
+  pull_request:
+    paths: *code
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  XWIN: 0.10.0
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: v
+        run: |
+          v=$(tr -d ' \r\n' < VERSION)
+          echo "$v" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$' \
+            || { echo "::error file=VERSION::'$v' is not semver (MAJOR.MINOR.PATCH[-pre])"; exit 1; }
+          echo "version=$v+g${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - name: clang-cl and lld
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang-19 lld-19 zip
+          mkdir -p ~/llvm && ln -s /usr/lib/llvm-19/bin/clang ~/llvm/clang-cl && ln -s /usr/lib/llvm-19/bin/lld-link ~/llvm/lld-link
+          echo ~/llvm >> "$GITHUB_PATH"
+      - name: MSVC CRT and Windows SDK (xwin; accepts Microsoft's licence; not cached, so no workflow run can hand it on)
+        run: |
+          curl -sSfL "https://github.com/Jake-Shadle/xwin/releases/download/$XWIN/xwin-$XWIN-x86_64-unknown-linux-musl.tar.gz" | tar xz
+          "xwin-$XWIN-x86_64-unknown-linux-musl/xwin" --accept-license --arch x86 splat --output ~/msvc-splat
+      - name: MSVC in the layout build.sh reads
+        run: |
+          s=~/msvc-splat r=~/msvc
+          mkdir -p $r/vc/tools/msvc/14/lib $r/kits/10/include/10 $r/kits/10/lib/10/ucrt $r/kits/10/lib/10/um
+          ln -s $s/crt/include $r/vc/tools/msvc/14/include
+          ln -s $s/crt/lib/x86 $r/vc/tools/msvc/14/lib/x86
+          for d in ucrt um shared; do ln -s $s/sdk/include/$d $r/kits/10/include/10/$d; done
+          for d in ucrt um; do ln -s $s/sdk/lib/$d/x86 $r/kits/10/lib/10/$d/x86; done
+          echo "MSVC=$r" >> "$GITHUB_ENV"
+      - name: Build
+        run: tools/build.sh
+      - name: Zips
+        run: PACKAGE_DRAFT=1 tools/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: completionist-${{ steps.v.outputs.version }}
+          path: dist/*.zip
+      - name: Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(tr -d ' \r\n' < VERSION)
+          cp build/completionist-iii.asi build/completionist-vc.asi .
+          ( cd dist && sha256sum *.zip ) > SHA256SUMS; sha256sum completionist-iii.asi completionist-vc.asi >> SHA256SUMS
+          files="dist/*.zip completionist-iii.asi completionist-vc.asi SHA256SUMS"
+          released=$(gh release view "v$v" --json tagName --jq .tagName 2>/dev/null || true)
+          if ! ls dist/*-draft.zip >/dev/null 2>&1; then
+            [ -z "$released" ] || { echo "v$v is already released"; exit 0; }
+            awk -v v="$v" '$0 ~ "^## " v "( |$)" {on=1; next} /^## /{on=0} on' CHANGELOG.md > notes.md
+            gh release create "v$v" $files --title "Completionist $v" --notes-file notes.md --target "$GITHUB_SHA" --latest
+          elif [ -n "$released" ]; then
+            echo "::warning file=VERSION::v$v is already released: bump VERSION, a dev build of it would sort below the release"
+          else
+            t="v$v-dev.$GITHUB_RUN_NUMBER"
+            { echo "Development build of $v (commit ${GITHUB_SHA::7}), not a release. Changes since the last release:"; echo
+              awk '/^## Unreleased/{on=1; next} /^## /{on=0} on' CHANGELOG.md; } > notes.md
+            gh release create "$t" $files --prerelease --title "Completionist $v-dev.$GITHUB_RUN_NUMBER" --notes-file notes.md --target "$GITHUB_SHA"
+            gh release list --limit 100 --json tagName,isPrerelease --jq '.[] | select(.isPrerelease) | .tagName' \
+              | grep -e '-dev\.' | grep -vx "$t" | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
+          fi
