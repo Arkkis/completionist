@@ -1,4 +1,4 @@
-// gta3-100.cpp -- the 100% checklist for GTA III 1.0: what is left for 100%, drawn over the game while a key toggles it.
+// gta3-100.cpp -- the 100% checklist for GTA III 1.0: what is left for 100%, a page of the pause menu.
 // Unfinished rows first, finished ones green at the bottom. Beside coop3.asi a co-op guest shows the host's progress.
 #include "../src/patch.h"
 #include <windows.h>
@@ -8,10 +8,8 @@
 
 // ---- the 1.0 exe ----
 static const uint32_t ENTRY_10 = 0x1C1E70;	// AddressOfEntryPoint of 1.0 (1.1 is 0x1C2130, Steam 0x1C6FD0)
-static const uintptr_t SITE_DRAWFONTS = 0x48E443;	// Render2dStuff's call of CFont::DrawFonts
 
 struct CRGBA { uint8_t r, g, b, a; };
-struct CRect { float left, bottom, right, top; };
 
 #define VAR(type, addr) (*(type*)(addr))
 static int32_t ScriptVar(int n) { return ((int32_t*)0x74B248)[n]; }	// CTheScripts::ScriptSpace
@@ -40,7 +38,6 @@ static void (*const SetRightJustifyWrap)(float) = (void(*)(float))0x501DC0;
 static void (*const SetDropColor)(CRGBA*) = (void(*)(CRGBA*))0x501DE0;
 static void (*const SetDropShadowPosition)(short) = (void(*)(short))0x501E70;
 static void (*const AsciiToUnicode)(const char*, wchar_t*) = (void(*)(const char*, wchar_t*))0x5009C0;
-static void (*const DrawRect)(const CRect&, const CRGBA&) = (void(*)(const CRect&, const CRGBA&))0x51F970;
 
 // ---- the rows (the same as re3-dl's pause-menu page) ----
 static const short storyFlags[] = {
@@ -193,33 +190,91 @@ CoopPluginInit(CoopPluginApiFn api)
 	Log(coopId >= 0 ? "co-op extra registered: a guest shows the host's checklist" : "co-op refused the extra (its log says why): own checklist on each side");
 }
 
-// ---- the overlay ----
-static int toggleKey = VK_F7;
-static bool shown;
-static uintptr_t prevDrawFonts;
+// ---- the menu page: a 100% CHECKLIST row in the pause menu after STATS, leading to the exe's unused page 22 (the PS2's
+// save-failed page, never shown on PC) with the list and a BACK row. Beside coop3.asi, whose CO-OP row and page go in first
+// (at the first front-end frame or game frame), ours goes in when the pause menu first opens: the rows are found by name, and every page a moved
+// pause row leads to gets its way back moved with it (QUIT, CO-OP). A menu another mod changed is left alone (logged).
+struct MenuRow { int32_t action; char name[8]; int32_t slot, target; };
+struct MenuPage { char name[8]; int32_t shown, prev[2], parent[2]; MenuRow row[18]; };
+static MenuPage *const menuPages = (MenuPage*)0x611930;	// aScreens
+#define MENU_SCREEN		VAR(int32_t, 0x8F59D8 + 0x548)	// m_nCurrScreen
+#define MENU_OPTION		VAR(int32_t, 0x8F59D8 + 0x54C)	// m_nCurrOption
+#define START_FRONTEND	VAR(bool, 0x95CCF4)	// CMenuManager::m_bStartUpFrontEndRequested
+static const int PAGE = 22, PAGE_PAUSE = 52, ACT_CHANGE = 2;
+static const uintptr_t SITE_DRAW = 0x47AB12;	// DrawFrontEndNormal's call of CMenuManager::Draw
+static const uintptr_t FN_TEXT_GET = 0x52C5A0, DRAW_START = 0x47AE00, DRAW_END = 0x47D000;	// CText::Get; CMenuManager::Draw's body
+static bool pageIn;
+static uintptr_t prevDraw;
 
 static bool
-OurWindowInFront(void)
+SameName(const char *a, const char *b)
 {
-	DWORD pid = 0;
-	HWND w = GetForegroundWindow();
-	if(w) GetWindowThreadProcessId(w, &pid);
-	return pid == GetCurrentProcessId();
+	return strncmp(a, b, 8) == 0;
+}
+
+static void
+InsertPage(void)
+{
+	MenuPage *p = menuPages;
+	MenuPage &pause = p[PAGE_PAUSE];
+	int at = -1;
+	for(int i = 0; i < 18; i++) if(SameName(pause.row[i].name, "FEP_STA")) at = i + 1;
+	if(at < 0 || pause.row[17].name[0] || pause.row[17].action || !SameName(p[PAGE].name, "MCDNSP")){
+		Log("the menu table is not the original's (another mod changed it): no menu page");
+		return;
+	}
+	for(int i = at; i < 18; i++){	// the pages the rows below lead to: their way back moves down a row with them
+		int t = pause.row[i].target;
+		if(pause.row[i].name[0] && t > 0 && t < 60 && t != PAGE_PAUSE && p[t].parent[1] == i) p[t].parent[1] = i + 1;
+	}
+	memmove(&pause.row[at + 1], &pause.row[at], (17 - at) * sizeof(MenuRow));
+	MenuRow r = { ACT_CHANGE, "P100_RW", 0, PAGE };
+	pause.row[at] = r;
+	MenuPage &c = p[PAGE];
+	memset(&c, 0, sizeof(c));
+	strcpy(c.name, "P100_PG");
+	c.shown = 1;
+	c.parent[0] = 0;	// no row of the main menu leads here
+	c.parent[1] = at;
+	MenuRow back = { ACT_CHANGE, "FEDS_TB", 0, 0 };	// BACK, to the pause menu on our row
+	c.row[0] = back;
+	// eight rows put QUIT on the title bar: the pause menu's rows move closer
+	// (CMenuManager::Draw's pause case: mov [esp+0x34],117 (header); mov [esp+0x30],24 (row height), 20 here)
+	static const uint8_t was[] = { 0xC7,0x44,0x24,0x34,0x75,0,0,0, 0xC7,0x44,0x24,0x30,0x18,0,0,0 };
+	static const uint8_t now[] = { 0xC7,0x44,0x24,0x34,0x75,0,0,0, 0xC7,0x44,0x24,0x30,0x14,0,0,0 };
+	if(!patch::Bytes(0x47B1EE, was, now, sizeof(was))) Log("the pause menu's row spacing was changed by another mod: left as it is");
+	pageIn = true;
+	Log("menu page in: pause menu row %d, page %d", at, PAGE);
+}
+
+// CText::Get, at its calls inside CMenuManager::Draw: our two keys
+static wchar_t*
+Wide(const char *s, wchar_t *buf)
+{
+	char a[64];
+	strncpy(a, s, sizeof(a) - 1);
+	a[sizeof(a) - 1] = 0;
+	AsciiToUnicode(a, buf);
+	return buf;
+}
+static wchar_t *__fastcall
+TextGetHook(void *text, void*, const char *key)
+{
+	static wchar_t title[32];
+	if(key && (SameName(key, "P100_RW") || SameName(key, "P100_PG"))) return Wide("100% CHECKLIST", title);
+	return ((wchar_t *(__fastcall*)(void*, void*, const char*))FN_TEXT_GET)(text, nullptr, key);
 }
 
 static void
 Text(float x, float y, const char *s)
 {
 	wchar_t buf[128];
-	char a[128];
-	strncpy(a, s, sizeof(a) - 1);
-	a[sizeof(a) - 1] = 0;
-	AsciiToUnicode(a, buf);
-	PrintString(x, y, buf);
+	PrintString(x, y, Wide(s, buf));
 }
 
+// the list, under the page's BACK row (drawn by the exe at the top left); the page's title is the exe's, bottom right
 static void
-Draw(void)
+DrawPage(void)
 {
 	float sx = SCREEN_W / 640.0f, sy = SCREEN_H / 448.0f;
 	struct Line { const char *name; const char *where; int done, total; } lines[32];
@@ -236,75 +291,71 @@ Draw(void)
 	}
 	float pct = AsGuest() ? hostRows.percent : OwnPercent();
 
-	float left = 70*sx, right = 570*sx, top = 24*sy, rowH = 15*sy;
-	CRect box = { left - 10*sx, top + (40 + n*15 + 8)*sy, right + 10*sx, top - 8*sy };
-	CRGBA shade = { 0, 0, 0, 190 };
-	DrawRect(box, shade);
-
-	CRGBA white = { 230, 230, 230, 255 }, gold = { 255, 200, 60, 255 }, green = { 90, 200, 90, 255 }, black = { 0, 0, 0, 255 };
+	// two columns of up to 13 rows between the BACK row and the title bar, unfinished rows first
+	const float colLeft[2] = { 28*sx, 330*sx }, colW = 282*sx, top = 140*sy, rowH = 16.5f*sy;
+	CRGBA white = { 235, 235, 235, 255 }, gold = { 255, 200, 60, 255 }, green = { 90, 200, 90, 255 }, black = { 0, 0, 0, 255 };
 	SetBackgroundOff();
 	SetPropOn();
 	SetCentreOff();
 	SetJustifyOff();
-	SetWrapx(right + 20*sx);
+	SetWrapx(SCREEN_W);
 	SetRightJustifyWrap(0);
 	SetDropShadowPosition(1);
 	SetDropColor(&black);
 
 	char s[64];
-	SetFontStyle(2);
-	SetScale(0.8f*sx, 1.3f*sy);
+	SetFontStyle(0);
+	SetScale(0.5f*sx, 0.9f*sy);
 	SetColor(&gold);
 	SetRightJustifyOff();
-	Text(left, top, AsGuest() ? "100% CHECKLIST (HOST)" : "100% CHECKLIST");
-	snprintf(s, sizeof(s), "%d%%", (int)pct);
-	SetRightJustifyOn();
-	Text(right, top, s);
+	snprintf(s, sizeof(s), AsGuest() ? "THE HOST'S GAME: %d%% DONE" : "%d%% DONE", (int)pct);
+	Text(colLeft[0], 92*sy, s);
 
-	SetFontStyle(0);
-	SetScale(0.42f*sx, 0.75f*sy);
-	float y = top + 34*sy;
+	SetScale(0.3f*sx, 0.62f*sy);
+	int perCol = (n + 1) / 2, k = 0;
 	for(int pass = 0; pass < 2; pass++)
 		for(int i = 0; i < n; i++){
 			const Line &l = lines[i];
 			bool finished = l.done >= l.total;
 			if(finished != (pass == 1)) continue;
+			float x = colLeft[k / perCol], y = top + 4*sy + (k % perCol) * rowH;
+			k++;
 			SetColor(finished ? &green : &white);
 			SetRightJustifyOff();
-			Text(left, y, l.name);
+			Text(x, y, l.name);
 			if(finished) snprintf(s, sizeof(s), "DONE");
 			else if(l.where) snprintf(s, sizeof(s), "%s", l.where);
 			else snprintf(s, sizeof(s), "%d OF %d", l.done, l.total);
 			SetRightJustifyOn();
-			Text(right, y, s);
-			y += rowH;
+			Text(x + colW, y, s);
 		}
 	SetRightJustifyOff();
 	SetDropShadowPosition(0);
 }
 
-static void
-DrawFontsHook(void)
-{
-	static bool held;
-	bool down = OurWindowInFront() && (GetAsyncKeyState(toggleKey) & 0x8000);
-	if(down && !held) shown = !shown;
-	held = down;
-	if(shown) Draw();
-	((void(*)(void))prevDrawFonts)();
-}
+// test only (P100_SHOW=1): once the pause menu shows, our page opens 5 s later
+static int testOpen;
+static DWORD testPauseAt;
 
-static int
-KeyFromName(const char *k)
+static void __fastcall
+DrawHook(void *m, void*)
 {
-	if((k[0] == 'F' || k[0] == 'f') && k[1] >= '1' && k[1] <= '9'){
-		int f = atoi(k + 1);
-		if(f >= 1 && f <= 24) return VK_F1 + f - 1;
+	static bool tried;
+	if(!tried && MENU_SCREEN == PAGE_PAUSE){	// the first pause menu: co-op's rows are in by then
+		tried = true;
+		InsertPage();
 	}
-	if(k[0] && !k[1] && ((k[0] >= 'A' && k[0] <= 'Z') || (k[0] >= '0' && k[0] <= '9'))) return k[0];
-	if(k[0] && !k[1] && k[0] >= 'a' && k[0] <= 'z') return k[0] - 'a' + 'A';
-	if(k[0] == '0' && (k[1] == 'x' || k[1] == 'X')) return (int)strtol(k, nullptr, 16);
-	return 0;
+	if(testOpen && MENU_SCREEN == PAGE_PAUSE){
+		if(!testPauseAt) testPauseAt = GetTickCount();
+		else if(GetTickCount() - testPauseAt > 5000 && pageIn){
+			MENU_SCREEN = PAGE;
+			MENU_OPTION = 0;
+			testOpen = 0;
+			Log("test: our page opened");
+		}
+	}
+	((void(__fastcall*)(void*, void*))prevDraw)(m, nullptr);
+	if(pageIn && MENU_SCREEN == PAGE) DrawPage();
 }
 
 static void
@@ -315,19 +366,25 @@ Init(void)
 		Log("not GTA III 1.0 (entry point 0x%X): nothing installed", entry);
 		return;
 	}
-	char key[32];
-	IniString("checklist", "key", "F7", key, sizeof(key));
-	int vk = KeyFromName(key);
-	if(vk) toggleKey = vk;
-	else Log("key '%s' not understood, F7 used", key);
-	char env[8];
-	shown = GetEnvironmentVariableA("P100_SHOW", env, sizeof(env)) && env[0] == '1';
-	prevDrawFonts = patch::Call(SITE_DRAWFONTS, (void*)DrawFontsHook);
-	if(!prevDrawFonts){
-		Log("the draw call at 0x%X is not a call: another mod changed it, nothing installed", (unsigned)SITE_DRAWFONTS);
+	prevDraw = patch::Call(SITE_DRAW, (void*)DrawHook);
+	if(!prevDraw){
+		Log("the menu draw call at 0x%X is not a call: another mod changed it, nothing installed", (unsigned)SITE_DRAW);
 		return;
 	}
-	Log("100%% checklist in: key 0x%X%s, draw chained to 0x%X", toggleKey, shown ? ", shown" : "", (unsigned)prevDrawFonts);
+	// every CText::Get call of the menu's Draw; one another mod pointed elsewhere keeps that mod's target
+	int n = 0;
+	for(uintptr_t a = DRAW_START; a < DRAW_END; a++){
+		uint8_t *p = (uint8_t*)a;
+		if(*p != 0xE8 || a + 5 + *(int32_t*)(p + 1) != FN_TEXT_GET) continue;
+		patch::Call(a, (void*)TextGetHook);
+		n++;
+		a += 4;
+	}
+	char env[16];
+	if(GetEnvironmentVariableA("P100_SHOW", env, sizeof(env)) && atoi(env) > 0){
+		testOpen = 1;
+	}
+	Log("100%% checklist in: menu draw chained to 0x%X, %d text calls", (unsigned)prevDraw, n);
 }
 
 BOOL WINAPI

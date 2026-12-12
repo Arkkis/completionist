@@ -7,36 +7,36 @@ An ASI plugin that shows what is left for 100% completion, for:
 - GTA San Andreas: to do
 
 It runs on the original game executables through an ASI loader (Ultimate ASI Loader), works in plain singleplayer,
-and runs beside the co-op ASI mod (`gta3-coop-asi`) and other mods: it chains the one call it hooks.
-
-The feature was first written inside the re3-based co-op build (`re3-dl`) as a pause-menu page; this is its standalone
-ASI version, drawn over the game instead (the co-op plugin already uses the menu's free pages).
+and runs beside the co-op ASI mod (`gta3-coop-asi`) and other mods.
 
 ## GTA III
 
-Press **F7** in game to show or hide the checklist: the percentage, then every 100% item with its count
-(story missions, the eight RC and off-road one-offs, hidden packages, stunt jumps, rampages, paramedic, lives saved,
-taxi fares, firefighter and vigilante per island, both import-export garages, the emergency vehicle crane).
-Unfinished rows come first, finished ones green at the bottom.
+The pause menu gets a **100% CHECKLIST** row under STATS. Its page shows the percentage, then every 100% item with its
+count (story missions, the eight RC and off-road one-offs, hidden packages, stunt jumps, rampages, paramedic, lives
+saved, taxi fares, firefighter and vigilante per island, both import-export garages, the emergency vehicle crane), in
+two columns: unfinished rows first, finished ones green after them. It shows progress only and changes nothing.
 
-Install: copy `gta3-100.asi` into the game folder (beside `gta3.exe`, with the ASI loader as `dinput8.dll`).
-Change the key in `gta3-100.ini` beside it:
+![pause menu](docs/iii-pause.png)
+![the page on a co-op guest](docs/iii-guest.png)
 
-```ini
-[checklist]
-key=F7
-```
+Install: copy `gta3-100.asi` into the game folder (beside `gta3.exe`, with the ASI loader as `dinput8.dll`). The plugin
+logs to `gta3-100.log`.
 
-(`F1`..`F12`, a letter or digit, or a virtual-key code like `0x77`.) The plugin logs to `gta3-100.log`.
+How it goes in beside other mods: it chains the one call of the menu's draw, answers its two text keys at the menu's
+own `CText::Get` calls, and inserts its row into the pause menu when that first opens, after the co-op plugin's CO-OP row
+is in (every page a moved row leads to gets its BACK row moved with it). The page is the exe's unused page 22 (the PS2's
+save-failed page). With eight rows the pause menu's row spacing goes from 24 to 20 so QUIT clears the title bar. A menu
+table or call site another mod changed is left alone and logged.
 
 Co-op: the guest runs no mission script, so its own counts mean nothing. The plugin is a co-op extra
 (`include/coop_plugin.h`, copied from `gta-coop-core`: feature bit 16, block tag 128): the host sends its counts twice
-a second and a guest that has them shows the host's checklist, titled "(HOST)". Both players need the plugin; without
+a second and a guest that has them shows the host's checklist, titled "THE HOST'S GAME". Both players need the plugin; without
 co-op, or with it on one side only, each side shows its own game.
 
 ## Build and test
 
 - `tools/build.sh` builds `build/gta3-100.asi` (clang-cl, MSVC headers and libraries in `/opt/msvc`, or `MSVC=`).
 - `tools/test-iii.sh [seconds]` runs it beside `coop3.asi` in one headless 1.0 game with the co-op repo's runner
-  (`COOP_REPO`, default `/data/Projects/gta3-coop-asi`), shown from the start (`P100_SHOW=1`), and saves a screenshot
-  to `build/test/shot.png`.
+  (`COOP_REPO`, default `/data/Projects/gta3-coop-asi`): after the wait, Escape (xdotool) until the pause menu shows, our
+  page 5 s later (`P100_SHOW=1`); screenshots `build/test/pause.png` and `page.png`.
+- `tools/pair-iii.sh [seconds]` does the same on a linked guest beside `coop3.asi` (`guest-pause.png`, `guest-page.png`).

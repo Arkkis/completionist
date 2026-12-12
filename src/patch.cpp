@@ -19,6 +19,19 @@ patch::Call(uintptr_t at, const void *to)
 	return was;
 }
 
+bool
+patch::Bytes(uintptr_t at, const void *was, const void *now, int n)
+{
+	uint8_t *p = (uint8_t*)at;
+	DWORD old;
+	if(memcmp(p, was, n) != 0) return false;
+	if(!VirtualProtect(p, n, PAGE_EXECUTE_READWRITE, &old)) return false;
+	memcpy(p, now, n);
+	VirtualProtect(p, n, old, &old);
+	FlushInstructionCache(GetCurrentProcess(), p, n);
+	return true;
+}
+
 uint32_t
 patch::EntryRva(void)
 {
