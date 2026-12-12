@@ -56,6 +56,19 @@ Install: copy `gtavc-100.asi` into the game folder (beside `gta-vc.exe`, with th
 The page is the exe's unused page 24, the vehicle lists page 23 (both PS2 save pages); the co-op extra is the same as in III (the guest shows "THE HOST'S GAME"; while
 linked the co-op plugin keeps the world running behind the menu, so the game shows through).
 
+## Radar finders (III and Vice City)
+
+The checklist page has a **RADAR FINDERS** row. Its page toggles three finders: hidden packages, unique stunt jumps
+and rampages. Near one not yet done, a circle on the radar shows the 40 m area it is in (blue a package, pink a
+stunt jump, orange a rampage); the item itself is somewhere inside, not at the centre (the centre is moved by a hash
+of the item's position). All three are on at every start; nothing is saved. A co-op guest's stunt jump finder uses
+the host's jumps (sent in the co-op block); packages and rampages are the guest's mirrored world.
+
+![finders page](docs/iii-finders.png)
+![a radar circle](docs/iii-radar.png)
+![finders page, Vice City](docs/vc-finders.png)
+![a radar circle, Vice City](docs/vc-radar.png)
+
 ## Build and test
 
 - `tools/build.sh` builds `build/gta3-100.asi` and `build/gtavc-100.asi` (clang-cl, MSVC headers and libraries in `/opt/msvc`, or `MSVC=`).
@@ -69,3 +82,6 @@ linked the co-op plugin keeps the world running behind the menu, so the game sho
   `vc-page.png`, `vc-guest-pause.png`, `vc-guest-page.png`.
 - Vehicle lists: `P100_FAKE=1` marks a few vehicles delivered, `P100_SUB=N` opens list N from the page (`sub.png`,
   `vc-sub.png`); the pair scripts do both (`guest-sub.png`, `vc-guest-sub.png`).
+- Finders: `P100_FIND=1` opens the finders page and turns the stunt jump finder off (`find.png`, `find2.png`,
+  `vc-find.png`, `vc-find2.png`); `P100_TP=1` with a wait of 0 puts the player beside a hidden package and shoots the
+  radar (`radar.png`, `vc-radar.png`).

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 // ---- the 1.0 exe ----
 static const uint32_t ENTRY_10 = 0x267BF0;	// AddressOfEntryPoint of 1.0
@@ -113,7 +114,25 @@ OwnRow(int row, int *done, int *total, const char **where)
 enum { FEATURE_BIT = 16, BLOCK_TAG = 128, BLOCK_ROWS = 40, SEND_MS = 500 };
 static const CoopApi *coop;
 static int32_t coopId = -1;
-static struct { bool valid; int n; uint8_t done[BLOCK_ROWS]; float percent; bool masks; uint8_t mask[VEH_LISTS]; } hostRows;
+static struct { bool valid; int n; uint8_t done[BLOCK_ROWS]; float percent; bool masks; uint8_t mask[VEH_LISTS]; bool stunts; uint64_t stuntMask; } hostRows;
+
+// the unique stunt jumps: where each starts (main.scm's order) and which are done (the script's flag after the jump counter)
+static const float usjStart[][2] = {
+	{ -1487.78f, -1044.55f }, { -1352.69f, -755.212f }, { -1216.49f, -911.833f }, { -1252.14f, -1054.69f }, { -1551.69f, -1075.67f }, { -1595.71f, -1272.88f },
+	{ -1553.34f, -1230.95f }, { -1340.02f, -998.257f }, { 24.721f, 897.801f }, { 317.205f, -223.201f }, { -674.345f, 1162.42f }, { -529.84f, 830.062f },
+	{ -839.022f, 1153.53f }, { -312.447f, 1109.2f }, { -1011.58f, -30.098f }, { -942.702f, -114.506f }, { -900.789f, 260.804f }, { -1041.9f, -569.323f },
+	{ 208.993f, -963.672f }, { 46.115f, -964.415f }, { 435.854f, -334.321f }, { 110.481f, -1230.6f }, { 7.435f, -1245.9f }, { 9.103f, -1326.51f },
+	{ -321.028f, -1379.5f }, { -321.028f, -1276.59f }, { 218.05f, -1152.0f }, { 259.056f, -945.833f }, { 444.5f, -118.4f }, { 284.473f, -494.114f },
+	{ 370.79f, -709.863f }, { 461.589f, -522.23f }, { 454.105f, -504.736f }, { 460.91f, -383.362f }, { 259.041f, -480.608f }, { -346.818f, -290.741f },
+};
+static const int USJ_BASE = 794;
+static uint64_t
+OwnStuntMask(void)
+{
+	uint64_t m = 0;
+	for(int i = 0; i < COUNT(usjStart); i++) if(ScriptVar(USJ_BASE + 1 + i)) m |= 1ull << i;
+	return m;
+}
 
 static bool
 AsGuest(void)
@@ -166,11 +185,11 @@ FillBlock(uint8_t *out, int32_t cap)
 	int n = 0, done, total;
 	const char *where;
 	while(n < BLOCK_ROWS && OwnRow(n, &done, &total, &where)) n++;
-	int len = 2 + n + 2 + VEH_LISTS;
+	int len = 2 + n + 2 + VEH_LISTS + 5;
 	if(len > cap) return 0;
 	last = now;
 	uint16_t pct = (uint16_t)(OwnPercent() * 100.0f);
-	out[0] = 2;	// this block's version: 1 had no import masks
+	out[0] = 3;	// this block's version: 1 had no import masks, 2 no stunt jumps
 	out[1] = (uint8_t)n;
 	for(int i = 0; i < n; i++){
 		OwnRow(i, &done, &total, &where);
@@ -178,13 +197,15 @@ FillBlock(uint8_t *out, int32_t cap)
 	}
 	memcpy(out + 2 + n, &pct, 2);
 	for(int g = 0; g < VEH_LISTS; g++) out[2 + n + 2 + g] = (uint8_t)OwnMask(g);	// the cars of each import list
+	uint64_t usj = OwnStuntMask();	// the stunt jumps done, for the guest's radar finder (36 bits)
+	for(int b = 0; b < 5; b++) out[2 + n + 2 + VEH_LISTS + b] = (uint8_t)(usj >> 8 * b);
 	return len;
 }
 
 static void COOP_PLUGIN_CALL
 ApplyBlock(const uint8_t *data, int32_t len)
 {
-	if(len < 2 || (data[0] != 1 && data[0] != 2) || data[1] > BLOCK_ROWS || len < 2 + data[1] + 2) return;
+	if(len < 2 || (data[0] < 1 || data[0] > 3) || data[1] > BLOCK_ROWS || len < 2 + data[1] + 2) return;
 	if(!hostRows.valid) Log("the host's checklist arrived: %d rows", data[1]);
 	hostRows.n = data[1];
 	memcpy(hostRows.done, data + 2, hostRows.n);
@@ -193,6 +214,11 @@ ApplyBlock(const uint8_t *data, int32_t len)
 	hostRows.percent = pct / 100.0f;
 	hostRows.masks = data[0] >= 2 && len >= 2 + hostRows.n + 2 + VEH_LISTS;
 	if(hostRows.masks) memcpy(hostRows.mask, data + 2 + hostRows.n + 2, VEH_LISTS);
+	hostRows.stunts = data[0] >= 3 && len >= 2 + hostRows.n + 2 + VEH_LISTS + 5;
+	if(hostRows.stunts){
+		hostRows.stuntMask = 0;
+		for(int b = 0; b < 5; b++) hostRows.stuntMask |= (uint64_t)data[2 + hostRows.n + 2 + VEH_LISTS + b] << 8 * b;
+	}
 	hostRows.valid = true;
 }
 
@@ -223,6 +249,143 @@ CoopPluginInit(CoopPluginApiFn api)
 	Log(coopId >= 0 ? "co-op extra registered: a guest shows the host's checklist" : "co-op refused the extra (its log says why): own checklist on each side");
 }
 
+// ---- the radar finders: when the player is near an uncollected hidden package, an undone unique stunt jump or a rampage not
+// yet passed, a circle on the radar marks the area it is in (not the spot: a centre moved off it by a hash of its position, the
+// same every time). Each kind turns on and off on the menu's RADAR FINDERS page; all on at every start, nothing saved.
+// On a co-op guest the pickups are the host's (co-op mirrors them) and the stunt jumps done are the host's (our block).
+enum { FIND_PACKAGE, FIND_STUNT, FIND_RAMPAGE, FINDERS_N };
+static bool finderOn[FINDERS_N] = { true, true, true };
+static const char *const finderNames[FINDERS_N] = { "HIDDEN PACKAGE FINDER", "STUNT JUMP FINDER", "RAMPAGE FINDER" };
+static const CRGBA finderColor[FINDERS_N] = { { 0, 200, 255, 100 }, { 255, 0, 200, 110 }, { 255, 80, 0, 110 } };
+static const float HINT_RADIUS = 40.0f;
+struct V2 { float x, y; };
+#pragma pack(push, 1)
+struct Pickup { float pos[3]; uint8_t pad0[0x22 - 12]; int16_t model; uint8_t pad1[0x2E - 0x24]; uint8_t type, removed; uint8_t pad2[0x34 - 0x30]; };
+#pragma pack(pop)
+static_assert(sizeof(Pickup) == 0x34, "CPickup");
+static Pickup *const pickups = (Pickup*)0x945D30;	// CPickups::aPickUps
+enum { NUM_PICKUPS = 336, PICKUP_COLLECTABLE1 = 6, MODEL_KILLFRENZY = 383 };
+#define PLAYER_PED		VAR(uint8_t*, 0x94AD28)	// CWorld::Players[0].m_pPed
+#define CUTSCENE_RUNNING	VAR(bool, 0xA10AB2)	// CCutsceneMgr::ms_running
+#define RADAR_ORIGIN_X	VAR(float, 0x704734)	// CRadar::vec2DRadarOrigin
+#define RADAR_ORIGIN_Y	VAR(float, 0x704738)
+#define RADAR_SIN		VAR(float, 0x70483C)	// CRadar::cachedSin, cachedCos: the radar turns with the camera
+#define RADAR_COS		VAR(float, 0x704840)
+#define RADAR_RANGE		VAR(float, 0x974BEC)	// CRadar::m_radarRange
+
+// the area's centre: up to 38 m from the thing, in a direction and at a distance from a hash of where it is
+static V2
+HintCentre(float x, float y)
+{
+	uint32_t h = (uint32_t)(int32_t)(x * 7.0f) * 2654435761u ^ (uint32_t)(int32_t)(y * 13.0f) * 40503u;
+	float ang = (h % 360) * 3.14159265f / 180.0f, off = (HINT_RADIUS - 2.0f) * sqrtf((h / 360 % 1000) / 1000.0f);
+	return V2{ x + cosf(ang) * off, y + sinf(ang) * off };
+}
+// the nearest area of one kind the player stands in: false if none
+static bool
+Nearest(int kind, const V2 &me, V2 *at)
+{
+	float best = HINT_RADIUS * HINT_RADIUS;
+	bool found = false;
+	auto consider = [&](float x, float y){
+		V2 c = HintCentre(x, y);
+		float d = (c.x - me.x) * (c.x - me.x) + (c.y - me.y) * (c.y - me.y);
+		if(d < best){
+			best = d;
+			*at = c;
+			found = true;
+		}
+	};
+	if(kind == FIND_STUNT){
+		uint64_t done = AsGuest() ? (hostRows.stunts ? hostRows.stuntMask : 0) : OwnStuntMask();
+		for(int i = 0; i < COUNT(usjStart); i++) if(!((done >> i) & 1)) consider(usjStart[i][0], usjStart[i][1]);
+		return found;
+	}
+	for(int i = 0; i < NUM_PICKUPS; i++){
+		const Pickup &p = pickups[i];
+		if(p.removed) continue;
+		if(kind == FIND_PACKAGE ? p.type != PICKUP_COLLECTABLE1 : p.model != MODEL_KILLFRENZY) continue;
+		consider(p.pos[0], p.pos[1]);
+	}
+	return found;
+}
+// a world point on the screen, as the radar places it (the exe has these steps in-line): into the radar's turned space, kept
+// on its rim, then onto the radar's square at the bottom left
+static V2
+OnScreen(float x, float y)
+{
+	float dx = (x - RADAR_ORIGIN_X) / RADAR_RANGE, dy = (y - RADAR_ORIGIN_Y) / RADAR_RANGE, sn = RADAR_SIN, cs = RADAR_COS;
+	V2 r = { cs * dx + sn * dy, cs * dy - sn * dx };
+	float len = sqrtf(r.x * r.x + r.y * r.y);
+	if(len > 1.0f){
+		r.x /= len;
+		r.y /= len;
+	}
+	float sx = SCREEN_W / 640.0f, sy = SCREEN_H / 448.0f;
+	return V2{ (r.x + 1.0f) * 0.5f * 94.0f * sx + 40.0f * sx, (1.0f - r.y) * 0.5f * 76.0f * sy + SCREEN_H - 116.0f * sy };
+}
+// a filled circle on the radar, a fan of 20 triangles (each a polygon with two corners the same)
+static void
+DrawArea(const V2 &c, const CRGBA &col)
+{
+	V2 mid = OnScreen(c.x, c.y), prev = {};
+	for(int k = 0; k <= 20; k++){
+		float a = k * 2.0f * 3.14159265f / 20.0f;
+		V2 out = OnScreen(c.x + cosf(a) * HINT_RADIUS, c.y + sinf(a) * HINT_RADIUS);
+		if(k) Draw2DPolygon(mid.x, mid.y, prev.x, prev.y, out.x, out.y, out.x, out.y, &col);
+		prev = out;
+	}
+}
+static int testTp;	// P100_TP=N: the player is put beside a hidden package once the radar has shown N s (the opening drive and the hotel scene show it too: 150)
+static void TestTeleport(void);
+static uintptr_t prevBlips;
+static const uintptr_t SITE_BLIPS = 0x55AB18;	// CHud::Draw's call of CRadar::DrawBlips
+// the radar's DrawBlips call (CHud::Draw): the areas first, under the blips
+static void __cdecl
+RadarHook(void)
+{
+	TestTeleport();
+	uint8_t *ped = PLAYER_PED;
+	if(ped && !CUTSCENE_RUNNING && (finderOn[0] || finderOn[1] || finderOn[2])){
+		V2 me = { *(float*)(ped + 0x34), *(float*)(ped + 0x38) };	// the ped's matrix (+4): its position
+		static bool had[FINDERS_N];
+		for(int k = 0; k < FINDERS_N; k++){
+			V2 at;
+			bool any = finderOn[k] && Nearest(k, me, &at);
+			if(any != had[k]) Log("finder: %s %s", finderNames[k], any ? "shows an area" : "shows nothing");
+			had[k] = any;
+			if(any) DrawArea(at, finderColor[k]);
+		}
+	}
+	((void(__cdecl*)(void))prevBlips)();
+}
+static void
+TestTeleport(void)
+{
+	static DWORD since;
+	if(!testTp || !PLAYER_PED || CUTSCENE_RUNNING){
+		since = 0;
+		return;
+	}
+	if(!since) since = GetTickCount();
+	DWORD t = GetTickCount() - since;
+	if(t < (DWORD)testTp * 1000) return;
+	for(int i = 0; i < NUM_PICKUPS; i++){
+		const Pickup &p = pickups[i];
+		if(p.removed || p.type != PICKUP_COLLECTABLE1) continue;
+		float *pos = (float*)(PLAYER_PED + 0x34), *speed = (float*)(PLAYER_PED + 0x70);	// CPhysical::m_vecMoveSpeed
+		pos[0] = p.pos[0] + 6.0f;
+		pos[1] = p.pos[1];
+		pos[2] = p.pos[2] + 1.0f;
+		speed[0] = speed[1] = speed[2] = 0;
+		if(t > (DWORD)testTp * 1000 + 3000){
+			testTp = 0;
+			Log("test: player put beside the hidden package at %.0f %.0f %.0f", p.pos[0], p.pos[1], p.pos[2]);
+		}
+		return;
+	}
+}
+
 // ---- the menu page: a 100% CHECKLIST row in the pause menu after STATS, leading to the exe's unused page 24 (the PS2's
 // second save-failed page, never shown on PC) with the list and a BACK row. Beside coopvc.asi, whose CO-OP row and page 22 go
 // in at the first front-end frame, ours goes in when the pause menu first opens: the rows are found by name, and every page a
@@ -236,10 +399,29 @@ static MenuPage *const menuPages = (MenuPage*)0x6D8B70;	// aScreens
 #define MENU_SCREEN		VAR(int32_t, 0x869630 + 0xF8)	// FrontEndMenuManager.m_nCurrScreen
 #define MENU_OPTION		VAR(int32_t, 0x869630 + 0x30)	// m_nCurrOption
 static const int PAGE = 24, SUB = 23, PAGE_PAUSE = 32, PAGE_NONE = 33, PAGE_STATS = 0, ACT_CHANGE = 4;
-static int subList;	// the import list page SUB shows: the row of PAGE chosen last
+static int subList;	// the page SUB shows: the row of PAGE chosen last, an import list or (VEH_LISTS) the radar finders
 static const uintptr_t SITE_DRAW = 0x4A32AD;	// DrawBackground's call of CMenuManager::Draw(1) for the current page, before CFont::DrawFonts
 static const uintptr_t FN_TEXT_GET = 0x584F30, DRAW_START = 0x49DF40, DRAW_END = 0x4A212D;	// CText::Get; CMenuManager::Draw's body
 static bool pageIn;
+static MenuRow backRow;	// the stats page's BACK, as our pages use it
+// page SUB's rows for what it shows: an import list has only BACK; the finders a toggle row each (it leads to the stats page,
+// and the next draw turns that into the toggle: DrawHook), then BACK
+static void
+SubRows(void)
+{
+	MenuPage &v = menuPages[SUB];
+	memset(v.row, 0, sizeof(v.row));
+	if(subList < VEH_LISTS){
+		v.row[0] = backRow;
+		return;
+	}
+	for(int i = 0; i < 3; i++){
+		MenuRow t = { ACT_CHANGE, "P100_F0", 0, PAGE_STATS, 45, (uint16_t)(110 + i * 24), 1, 0 };
+		t.name[6] += i;
+		v.row[i] = t;
+	}
+	v.row[3] = backRow;
+}
 static uintptr_t prevDraw;
 
 static bool
@@ -282,14 +464,20 @@ InsertPage(void)
 		v.name[6] += i;
 		c.row[i] = v;
 	}
-	c.row[VEH_LISTS] = back;
-	c.row[VEH_LISTS].y = 364;	// under the list, which the import rows pushed down
+	c.row[VEH_LISTS] = back;	// RADAR FINDERS, above BACK: the finders' toggles on page SUB
+	memcpy(c.row[VEH_LISTS].name, "P100_FN", 8);
+	c.row[VEH_LISTS].action = ACT_CHANGE;
+	c.row[VEH_LISTS].target = SUB;
+	c.row[VEH_LISTS].y = 342;
+	c.row[VEH_LISTS + 1] = back;
+	c.row[VEH_LISTS + 1].y = 364;	// under the list, which the import rows pushed down
 	MenuPage &v = p[SUB];
 	memset(&v, 0, sizeof(v));
 	strcpy(v.name, "P100_VP");
 	v.prev = PAGE;	// BACK: to our page, on the list's row (set when one is chosen)
 	v.parent = 0;
 	v.row[0] = back;
+	backRow = back;
 	pageIn = true;
 	Log("menu page in: pause menu row %d, page %d", at, PAGE);
 }
@@ -307,10 +495,18 @@ Wide(const char *s, wchar_t *buf)
 static wchar_t *__fastcall
 TextGetHook(void *text, void*, const char *key)
 {
-	static wchar_t title[32], rows[VEH_LISTS][48], list[40];
+	static wchar_t title[32], rows[VEH_LISTS][48], list[40], finders[32], finderRows[FINDERS_N][48];
 	if(key && (SameName(key, "P100_RW") || SameName(key, "P100_PG"))) return Wide("100% CHECKLIST", title);
+	if(key && SameName(key, "P100_FN")) return Wide("RADAR FINDERS", finders);
+	if(key && strncmp(key, "P100_F", 6) == 0 && key[6] >= '0' && key[6] < '0' + FINDERS_N && !key[7]){
+		int i = key[6] - '0';
+		char s[48];
+		snprintf(s, sizeof(s), "%s: %s", finderNames[i], finderOn[i] ? "ON" : "OFF");
+		return Wide(s, finderRows[i]);
+	}
 	if(key && SameName(key, "P100_VP")){
 		char s[40];
+		if(subList >= VEH_LISTS) return Wide("RADAR FINDERS", list);
 		snprintf(s, sizeof(s), "IMPORTS LIST %d", subList + 1);
 		return Wide(s, list);
 	}
@@ -394,9 +590,14 @@ DrawPage(void)
 }
 
 // an import list's page: how many are in, then each car, green DONE when in
+static void DrawFindersPage(void);
 static void
 DrawSubPage(void)
 {
+	if(subList >= VEH_LISTS){
+		DrawFindersPage();
+		return;
+	}
 	float sx = SCREEN_W / 640.0f, sy = SCREEN_H / 448.0f;
 	uint32_t m = Mask(subList);
 	CRGBA white = { 235, 235, 235, 255 }, gold = { 255, 200, 60, 255 }, green = { 90, 200, 90, 255 }, black = { 0, 0, 0, 255 };
@@ -429,6 +630,33 @@ DrawSubPage(void)
 	SetDropShadowPosition(0);
 }
 
+// the finders' page: the toggles are the exe's rows; what they do, under them
+static void
+DrawFindersPage(void)
+{
+	float sx = SCREEN_W / 640.0f, sy = SCREEN_H / 448.0f;
+	CRGBA white = { 235, 235, 235, 255 }, black = { 0, 0, 0, 255 };
+	SetBackgroundOff();
+	SetPropOn();
+	SetCentreOff();
+	SetJustifyOff();
+	SetRightJustifyOff();
+	SetWrapx(SCREEN_W);
+	SetDropShadowPosition(1);
+	SetDropColor(&black);
+	SetFontStyle(1);
+	SetScale(0.3f*sx, 0.6f*sy);
+	SetColor(&white);
+	static const char *const help[] = {
+		"NEAR SOMETHING NOT YET DONE, A CIRCLE ON",
+		"THE RADAR SHOWS THE AREA IT IS IN:",
+		"BLUE A HIDDEN PACKAGE, PINK A STUNT JUMP,",
+		"ORANGE A RAMPAGE. ALL ARE ON AT EVERY START.",
+	};
+	for(int i = 0; i < COUNT(help); i++) Text(45*sx, 210*sy + i * 16*sy, help[i]);
+	SetDropShadowPosition(0);
+}
+
 // test only (P100_SHOW=N): the pause menu opens N s after the game starts (a key sent to the Wine window does not reach this
 // game headless), our page 5 s after it shows
 #define MENU_STARTUP	VAR(uint8_t, 0x869630 + 0x12)	// m_bStartUpFrontEndRequested: Process opens the pause menu
@@ -449,6 +677,8 @@ TestPause(LPVOID)
 	return 0;
 }
 static DWORD testPauseAt;
+static bool testFind;	// P100_FIND=1: the finders' page opens (as P100_SUB), and 3 s later its stunt jump row is chosen
+static DWORD testFindAt;
 
 // our pages get the big fixed panel of the briefs and map pages (the default is a random, smaller one the
 // two columns did not fit) and a dark backing inside it, or a running world shows through (co-op)
@@ -508,6 +738,13 @@ static void __fastcall
 DrawHook(void *m, void*, int full)
 {
 	static bool tried;
+	static int lastScreen = -1, lastOption;
+	if(pageIn && MENU_SCREEN == PAGE_STATS && lastScreen == SUB && subList >= VEH_LISTS && lastOption >= 0 && lastOption < FINDERS_N){
+		finderOn[lastOption] = !finderOn[lastOption];	// a toggle row was chosen: back on it, the finder flipped
+		Log("%s %s", finderNames[lastOption], finderOn[lastOption] ? "on" : "off");
+		MENU_SCREEN = SUB;
+		MENU_OPTION = lastOption;
+	}
 	if(!tried && MENU_SCREEN == PAGE_PAUSE){	// the first pause menu: co-op's rows are in by then
 		tried = true;
 		InsertPage();
@@ -536,9 +773,21 @@ DrawHook(void *m, void*, int full)
 			testSub = -1;
 		}
 	}
-	if(pageIn && MENU_SCREEN == PAGE && MENU_OPTION >= 0 && MENU_OPTION < VEH_LISTS && subList != MENU_OPTION){
-		subList = MENU_OPTION;	// the row a list's page is opened from, and BACK there returns to
+	if(pageIn && MENU_SCREEN == PAGE && MENU_OPTION >= 0 && MENU_OPTION <= VEH_LISTS && subList != MENU_OPTION){
+		subList = MENU_OPTION;	// the row page SUB is opened from, and BACK there returns to
 		menuPages[SUB].parent = subList;
+		SubRows();
+	}
+	lastScreen = MENU_SCREEN;
+	lastOption = MENU_OPTION;
+	if(testFind && MENU_SCREEN == SUB && subList >= VEH_LISTS){
+		if(!testFindAt) testFindAt = GetTickCount();
+		else if(GetTickCount() - testFindAt > 3000){
+			lastOption = FIND_STUNT;	// as if its row were chosen: the stats page asked, which the next draw turns into the toggle
+			MENU_SCREEN = PAGE_STATS;
+			testFind = false;
+			Log("test: finders page opened, stunt jump row chosen");
+		}
 	}
 	if(pageIn && (MENU_SCREEN == PAGE || MENU_SCREEN == SUB)) Panel();
 	((void(__fastcall*)(void*, void*, int))prevDraw)(m, nullptr, full);
@@ -598,6 +847,10 @@ Init(void)
 		testOpen = atoi(env);
 		CreateThread(nullptr, 0, TestPause, nullptr, 0, nullptr);
 		if(GetEnvironmentVariableA("P100_SUB", env, sizeof(env))) testSub = Clamp(atoi(env), 0, VEH_LISTS - 1);
+		if(GetEnvironmentVariableA("P100_FIND", env, sizeof(env)) && atoi(env) > 0){
+			testSub = VEH_LISTS;
+			testFind = true;
+		}
 	}
 	if(GetEnvironmentVariableA("COOP_RES", env, sizeof(env))) modeInfo = patch::Call(0x600EEB, (void*)ModeInfoHook);
 	if(GetEnvironmentVariableA("P100_ALONE", env, sizeof(env)) && atoi(env) > 0){
@@ -606,6 +859,9 @@ Init(void)
 		CreateThread(nullptr, 0, TestAlone, nullptr, 0, nullptr);
 	}
 	if(GetEnvironmentVariableA("P100_FAKE", env, sizeof(env)) && atoi(env) > 0) testFake = true;
+	if(GetEnvironmentVariableA("P100_TP", env, sizeof(env)) && atoi(env) > 0) testTp = atoi(env);
+	prevBlips = patch::Call(SITE_BLIPS, (void*)RadarHook);
+	if(!prevBlips) Log("the radar's blip call at 0x%X is not a call: another mod changed it, no radar finders", (unsigned)SITE_BLIPS);
 	Log("100%% checklist in: menu draw chained to 0x%X, %d text calls", (unsigned)prevDraw, n);
 }
 
