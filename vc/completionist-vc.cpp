@@ -309,6 +309,12 @@ Nearest(int kind, const V2 &me, V2 *at)
 	}
 	return found;
 }
+// the global an instruction at site reads: the address in its operand, off bytes in
+template<class T> static const T *
+Operand(uintptr_t site, int off)
+{
+	return *(T *const *)(site + off);
+}
 // a world point on the screen, as the radar places it (the exe has these steps in-line): into the radar's turned space, kept
 // on its rim, then onto the radar's square at the bottom left
 static V2
@@ -321,8 +327,12 @@ OnScreen(float x, float y)
 		r.x /= len;
 		r.y /= len;
 	}
-	float sx = SCREEN_W / 640.0f, sy = SCREEN_H / 448.0f;
-	return V2{ (r.x + 1.0f) * 0.5f * 94.0f * sx + 40.0f * sx, (1.0f - r.y) * 0.5f * 76.0f * sy + SCREEN_H - 116.0f * sy };
+	// the exe's own steps (DrawBlips' first copy, 0x4C42E5), each number read through the address its instruction names now:
+	// a widescreen fix points those at its own numbers, and the circle then follows the radar it moved and narrowed
+	float W = (float)*Operand<int32_t>(0x4C42E5, 2), H = (float)*Operand<int32_t>(0x4C42EB, 1);
+	float half = *Operand<float>(0x4C430A, 2), w = W * *Operand<float>(0x4C42F4, 2) * *Operand<float>(0x4C42FA, 2);
+	float h = H * *Operand<float>(0x4C432C, 2), t = *Operand<float>(0x4C4334, 2) * h;
+	return V2{ r.x * w * half + w * half + *Operand<float>(0x4C4318, 2), t * half + H - *Operand<float>(0x4C4354, 2) * h - r.y * t * half };
 }
 // a filled circle on the radar, a fan of 20 triangles (each a polygon with two corners the same)
 static void
