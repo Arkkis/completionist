@@ -59,6 +59,16 @@ static const struct { const char *name; short flag; const char *where; } oneOffs
 static int Clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static int Bits(uint32_t v) { int n = 0; for(; v; v &= v - 1) n++; return n; }
 
+// Sunshine Autos' four import lists (CGarages::CarTypesCollected[list], bit i = the list's car i, as the board in the garage)
+static const char *const importCars[4][6] = {
+	{ "LANDSTALKER", "IDAHO", "ESPERANTO", "STALLION", "RANCHER", "BLISTA COMPACT" },
+	{ "SABRE", "VIRGO", "SENTINEL", "STRETCH", "WASHINGTON", "ADMIRAL" },
+	{ "CHEETAH", "INFERNUS", "BANSHEE", "PHOENIX", "COMET", "STINGER" },
+	{ "VOODOO", "CUBAN HERMES", "CADDY", "BAGGAGE HANDLER", "MR WHOOPEE", "PIZZA BOY" },
+};
+enum { VEH_LISTS = 4, VEH_CARS = 6, VEH_ROW = COUNT(oneOffs) + 6 };	// VEH_ROW: the imports' row of OwnRow
+static uint32_t OwnMask(int list) { return (uint32_t)carTypesCollected[list] & 0x3F; }
+
 static const char*
 OwnRow(int row, int *done, int *total, const char **where)
 {
@@ -82,7 +92,7 @@ OwnRow(int row, int *done, int *total, const char **where)
 	case 3: *total = 35; *done = Clamp(RAMPAGES, 0, 35); return "RAMPAGES";
 	case 4: *total = 15; *done = Clamp(ScriptVar(1531), 0, 15); return "STORES ROBBED";
 	case 5: *total = 6; *done = 0; for(int f = 1588; f <= 1593; f++) *done += ScriptVar(f) != 0; return "SUNSHINE AUTOS RACES";
-	case 6: *total = 24; *done = 0; for(int g = 0; g < 4; g++) *done += Bits(carTypesCollected[g] & 0x3F); return "SUNSHINE AUTOS IMPORTS";
+	case 6: *total = 24; *done = 0; for(int g = 0; g < VEH_LISTS; g++) *done += Bits(OwnMask(g)); return "SUNSHINE AUTOS IMPORTS";
 	case 7: *total = 15; *done = Clamp(PROPERTIES, 0, 15); return "PROPERTIES";
 	case 8: *total = 12; *done = Clamp(PARAMEDIC, 0, 12); return "PARAMEDIC LEVEL (ONE GO)";
 	case 9: *total = 12; *done = Clamp(FIREFIGHTER, 0, 12); return "FIREFIGHTER LEVEL (ONE GO)";
@@ -101,7 +111,7 @@ OwnRow(int row, int *done, int *total, const char **where)
 enum { FEATURE_BIT = 16, BLOCK_TAG = 128, BLOCK_ROWS = 40, SEND_MS = 500 };
 static const CoopApi *coop;
 static int32_t coopId = -1;
-static struct { bool valid; int n; uint8_t done[BLOCK_ROWS]; float percent; } hostRows;
+static struct { bool valid; int n; uint8_t done[BLOCK_ROWS]; float percent; bool masks; uint8_t mask[VEH_LISTS]; } hostRows;
 
 static bool
 AsGuest(void)
@@ -117,10 +127,30 @@ Row(int row, int *done, int *total, const char **where)
 	return name;
 }
 
+// which cars of a list are in: the host's on a guest (a host with the version 1 block sends no masks: none shown)
+static uint32_t
+Mask(int list)
+{
+	if(AsGuest()) return hostRows.masks ? hostRows.mask[list] : 0;
+	return OwnMask(list);
+}
+
 static float
 OwnPercent(void)
 {
 	return PROGRESS_TOTAL > 0 ? PROGRESS_MADE * 100.0f / PROGRESS_TOTAL : 0;
+}
+
+// test: a few cars marked in (P100_FAKE=1), at the first pause menu or the first co-op block sent, whichever comes first
+static bool testFake;
+static void
+TestFake(void)
+{
+	if(!testFake) return;
+	testFake = false;
+	carTypesCollected[0] |= 0x0B;	// Landstalker, Idaho, Stallion
+	carTypesCollected[2] |= 0x05;	// Cheetah, Banshee
+	Log("test: vehicles marked in");
 }
 
 static int32_t COOP_PLUGIN_CALL
@@ -128,34 +158,39 @@ FillBlock(uint8_t *out, int32_t cap)
 {
 	static uint32_t last;
 	if(coop->role() != COOP_ROLE_HOST) return 0;
+	TestFake();
 	uint32_t now = coop->nowMs();
 	if(last && (int32_t)(now - last) < SEND_MS) return 0;
 	int n = 0, done, total;
 	const char *where;
 	while(n < BLOCK_ROWS && OwnRow(n, &done, &total, &where)) n++;
-	if(2 + n + 2 > cap) return 0;
+	int len = 2 + n + 2 + VEH_LISTS;
+	if(len > cap) return 0;
 	last = now;
 	uint16_t pct = (uint16_t)(OwnPercent() * 100.0f);
-	out[0] = 1;	// this block's version
+	out[0] = 2;	// this block's version: 1 had no import masks
 	out[1] = (uint8_t)n;
 	for(int i = 0; i < n; i++){
 		OwnRow(i, &done, &total, &where);
 		out[2 + i] = (uint8_t)Clamp(done, 0, 255);
 	}
 	memcpy(out + 2 + n, &pct, 2);
-	return 2 + n + 2;
+	for(int g = 0; g < VEH_LISTS; g++) out[2 + n + 2 + g] = (uint8_t)OwnMask(g);	// the cars of each import list
+	return len;
 }
 
 static void COOP_PLUGIN_CALL
 ApplyBlock(const uint8_t *data, int32_t len)
 {
-	if(len < 2 || data[0] != 1 || data[1] > BLOCK_ROWS || len < 2 + data[1] + 2) return;
+	if(len < 2 || (data[0] != 1 && data[0] != 2) || data[1] > BLOCK_ROWS || len < 2 + data[1] + 2) return;
 	if(!hostRows.valid) Log("the host's checklist arrived: %d rows", data[1]);
 	hostRows.n = data[1];
 	memcpy(hostRows.done, data + 2, hostRows.n);
 	uint16_t pct;
 	memcpy(&pct, data + 2 + hostRows.n, 2);
 	hostRows.percent = pct / 100.0f;
+	hostRows.masks = data[0] >= 2 && len >= 2 + hostRows.n + 2 + VEH_LISTS;
+	if(hostRows.masks) memcpy(hostRows.mask, data + 2 + hostRows.n + 2, VEH_LISTS);
 	hostRows.valid = true;
 }
 
@@ -198,7 +233,8 @@ static_assert(sizeof(MenuRow) == 18 && sizeof(MenuPage) == 0xE2, "the 1.0 menu t
 static MenuPage *const menuPages = (MenuPage*)0x6D8B70;	// aScreens
 #define MENU_SCREEN		VAR(int32_t, 0x869630 + 0xF8)	// FrontEndMenuManager.m_nCurrScreen
 #define MENU_OPTION		VAR(int32_t, 0x869630 + 0x30)	// m_nCurrOption
-static const int PAGE = 24, PAGE_PAUSE = 32, PAGE_NONE = 33, PAGE_STATS = 0, ACT_CHANGE = 4;
+static const int PAGE = 24, SUB = 23, PAGE_PAUSE = 32, PAGE_NONE = 33, PAGE_STATS = 0, ACT_CHANGE = 4;
+static int subList;	// the import list page SUB shows: the row of PAGE chosen last
 static const uintptr_t SITE_DRAW = 0x4A32AD;	// DrawBackground's call of CMenuManager::Draw(1) for the current page, before CFont::DrawFonts
 static const uintptr_t FN_TEXT_GET = 0x584F30, DRAW_START = 0x49DF40, DRAW_END = 0x4A212D;	// CText::Get; CMenuManager::Draw's body
 static bool pageIn;
@@ -218,7 +254,7 @@ InsertPage(void)
 	int at = -1;
 	for(int i = 0; i < 12; i++) if(SameName(pause.row[i].name, "FEP_STA")) at = i + 1;
 	if(at < 0 || pause.row[11].name[0] || pause.row[11].action || !SameName(p[PAGE].name, "FET_LG") ||
-	   !SameName(p[PAGE].row[0].name, "FEC_SVU") || !SameName(p[PAGE_STATS].row[0].name, "FEDS_TB")){
+	   !SameName(p[PAGE].row[0].name, "FEC_SVU") || !SameName(p[SUB].name, "FET_SG") || !SameName(p[SUB].row[0].name, "FEC_SVU") || !SameName(p[PAGE_STATS].row[0].name, "FEDS_TB")){
 		Log("the menu table is not the original's (another mod changed it): no menu page");
 		return;
 	}
@@ -237,7 +273,21 @@ InsertPage(void)
 	strcpy(c.name, "P100_PG");
 	c.prev = PAGE_NONE;
 	c.parent = at;
-	c.row[0] = back;
+	// a row per import list, two by two under the percentage, to its page (the exe's unused page 23, the PS2's save-failed
+	// page), then BACK
+	for(int i = 0; i < VEH_LISTS; i++){
+		MenuRow v = { ACT_CHANGE, "P100_V0", 0, SUB, (uint16_t)(i % 2 ? 330 : 28), (uint16_t)(i < 2 ? 98 : 120), 1, 0 };
+		v.name[6] += i;
+		c.row[i] = v;
+	}
+	c.row[VEH_LISTS] = back;
+	c.row[VEH_LISTS].y = 364;	// under the list, which the import rows pushed down
+	MenuPage &v = p[SUB];
+	memset(&v, 0, sizeof(v));
+	strcpy(v.name, "P100_VP");
+	v.prev = PAGE;	// BACK: to our page, on the list's row (set when one is chosen)
+	v.parent = 0;
+	v.row[0] = back;
 	pageIn = true;
 	Log("menu page in: pause menu row %d, page %d", at, PAGE);
 }
@@ -255,8 +305,20 @@ Wide(const char *s, wchar_t *buf)
 static wchar_t *__fastcall
 TextGetHook(void *text, void*, const char *key)
 {
-	static wchar_t title[32];
+	static wchar_t title[32], rows[VEH_LISTS][48], list[40];
 	if(key && (SameName(key, "P100_RW") || SameName(key, "P100_PG"))) return Wide("100% CHECKLIST", title);
+	if(key && SameName(key, "P100_VP")){
+		char s[40];
+		snprintf(s, sizeof(s), "IMPORTS LIST %d", subList + 1);
+		return Wide(s, list);
+	}
+	if(key && strncmp(key, "P100_V", 6) == 0 && key[6] >= '0' && key[6] < '0' + VEH_LISTS && !key[7]){
+		int i = key[6] - '0', done = Bits(Mask(i));
+		char s[48];
+		if(done >= VEH_CARS) snprintf(s, sizeof(s), "IMPORTS %d: DONE", i + 1);
+		else snprintf(s, sizeof(s), "IMPORTS %d: %d OF %d", i + 1, done, VEH_CARS);
+		return Wide(s, rows[i]);
+	}
 	return ((wchar_t *(__fastcall*)(void*, void*, const char*))FN_TEXT_GET)(text, nullptr, key);
 }
 
@@ -279,6 +341,7 @@ DrawPage(void)
 		Line l;
 		l.name = Row(r, &l.done, &l.total, &l.where);
 		if(!l.name) break;
+		if(r == VEH_ROW) continue;	// the import lists are rows of the page: drawn by the exe
 		strncpy(names[n], l.name, sizeof(names[n]) - 1);
 		names[n][sizeof(names[n]) - 1] = 0;
 		l.name = names[n];
@@ -287,7 +350,7 @@ DrawPage(void)
 	float pct = AsGuest() ? hostRows.percent : OwnPercent();
 
 	// two columns, unfinished rows first
-	const float colLeft[2] = { 28*sx, 330*sx }, colW = 282*sx, top = 104*sy, rowH = 13.5f*sy;
+	const float colLeft[2] = { 28*sx, 330*sx }, colW = 282*sx, top = 150*sy, rowH = 13*sy;
 	CRGBA white = { 235, 235, 235, 255 }, gold = { 255, 200, 60, 255 }, green = { 90, 200, 90, 255 }, black = { 0, 0, 0, 255 };
 	SetBackgroundOff();
 	SetPropOn();
@@ -328,11 +391,48 @@ DrawPage(void)
 	SetDropShadowPosition(0);
 }
 
+// an import list's page: how many are in, then each car, green DONE when in
+static void
+DrawSubPage(void)
+{
+	float sx = SCREEN_W / 640.0f, sy = SCREEN_H / 448.0f;
+	uint32_t m = Mask(subList);
+	CRGBA white = { 235, 235, 235, 255 }, gold = { 255, 200, 60, 255 }, green = { 90, 200, 90, 255 }, black = { 0, 0, 0, 255 };
+	SetBackgroundOff();
+	SetPropOn();
+	SetCentreOff();
+	SetJustifyOff();
+	SetWrapx(SCREEN_W);
+	SetRightJustifyWrap(0);
+	SetDropShadowPosition(1);
+	SetDropColor(&black);
+	char s[64];
+	SetFontStyle(1);
+	SetScale(0.5f*sx, 0.9f*sy);
+	SetColor(&gold);
+	SetRightJustifyOff();
+	snprintf(s, sizeof(s), "%s%d OF %d DELIVERED", AsGuest() ? "THE HOST'S GAME: " : "", Bits(m), VEH_CARS);
+	Text(28*sx, 78*sy, s);
+	SetScale(0.4f*sx, 0.8f*sy);
+	for(int i = 0; i < VEH_CARS; i++){
+		bool in = (m >> i) & 1;
+		float y = 120*sy + i * 24*sy;
+		SetColor(in ? &green : &white);
+		SetRightJustifyOff();
+		Text(120*sx, y, importCars[subList][i]);
+		SetRightJustifyOn();
+		Text(520*sx, y, in ? "DONE" : "-");
+	}
+	SetRightJustifyOff();
+	SetDropShadowPosition(0);
+}
+
 // test only (P100_SHOW=N): the pause menu opens N s after the game starts (a key sent to the Wine window does not reach this
 // game headless), our page 5 s after it shows
 #define MENU_STARTUP	VAR(uint8_t, 0x869630 + 0x12)	// m_bStartUpFrontEndRequested: Process opens the pause menu
 #define MENU_ACTIVE		VAR(uint8_t, 0x869630 + 0x38)	// m_bMenuActive
-static int testOpen;
+static int testOpen, testSub = -1;
+static DWORD testPageAt;
 static DWORD WINAPI
 TestPause(LPVOID)
 {
@@ -356,6 +456,7 @@ DrawHook(void *m, void*, int full)
 		tried = true;
 		InsertPage();
 	}
+	if(MENU_SCREEN == PAGE_PAUSE) TestFake();
 	if(testOpen && MENU_SCREEN == PAGE_PAUSE){
 		if(!testPauseAt) testPauseAt = GetTickCount();
 		else if(GetTickCount() - testPauseAt > 5000 && pageIn){
@@ -364,11 +465,28 @@ DrawHook(void *m, void*, int full)
 			VAR(int32_t, 0x869630 + 0x104) = 0;	// as SwitchToNewScreen: m_nMenuFadeAlpha,
 			VAR(int32_t, 0x869630 + 0x108) = 0;	// m_nOptionHighlightTransitionBlend (else the highlight stays on the pause row)
 			testOpen = 0;
+			testPageAt = GetTickCount();
 			Log("test: our page opened");
 		}
 	}
+	if(testSub >= 0 && testPageAt && MENU_SCREEN == PAGE && GetTickCount() - testPageAt > 3000){
+		MENU_OPTION = testSub;	// as if the row were chosen: the next frame takes it as the list
+		if(GetTickCount() - testPageAt > 3500){
+			MENU_SCREEN = SUB;
+			MENU_OPTION = 0;
+			VAR(int32_t, 0x869630 + 0x104) = 0;
+			VAR(int32_t, 0x869630 + 0x108) = 0;
+			Log("test: vehicle list %d opened", testSub);
+			testSub = -1;
+		}
+	}
+	if(pageIn && MENU_SCREEN == PAGE && MENU_OPTION >= 0 && MENU_OPTION < VEH_LISTS && subList != MENU_OPTION){
+		subList = MENU_OPTION;	// the row a list's page is opened from, and BACK there returns to
+		menuPages[SUB].parent = subList;
+	}
 	((void(__fastcall*)(void*, void*, int))prevDraw)(m, nullptr, full);
 	if(pageIn && MENU_SCREEN == PAGE) DrawPage();
+	if(pageIn && MENU_SCREEN == SUB) DrawSubPage();
 }
 
 static void
@@ -397,7 +515,9 @@ Init(void)
 	if(GetEnvironmentVariableA("P100_SHOW", env, sizeof(env)) && atoi(env) > 0){
 		testOpen = atoi(env);
 		CreateThread(nullptr, 0, TestPause, nullptr, 0, nullptr);
+		if(GetEnvironmentVariableA("P100_SUB", env, sizeof(env))) testSub = Clamp(atoi(env), 0, VEH_LISTS - 1);
 	}
+	if(GetEnvironmentVariableA("P100_FAKE", env, sizeof(env)) && atoi(env) > 0) testFake = true;
 	Log("100%% checklist in: menu draw chained to 0x%X, %d text calls", (unsigned)prevDraw, n);
 }
 

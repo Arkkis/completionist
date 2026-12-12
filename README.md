@@ -16,8 +16,12 @@ count (story missions, the eight RC and off-road one-offs, hidden packages, stun
 saved, taxi fares, firefighter and vigilante per island, both import-export garages, the emergency vehicle crane), in
 two columns: unfinished rows first, finished ones green after them. It shows progress only and changes nothing.
 
+Each vehicle list (Portland and Shoreside import-export, the emergency vehicle crane) is a row of the page that opens
+its own page: every vehicle the list wants, green DONE once delivered.
+
 ![pause menu](docs/iii-pause.png)
 ![the page on a co-op guest](docs/iii-guest.png)
+![a vehicle list](docs/iii-vehicles.png)
 
 Install: copy `gta3-100.asi` into the game folder (beside `gta3.exe`, with the ASI loader as `dinput8.dll`). The plugin
 logs to `gta3-100.log`.
@@ -25,12 +29,12 @@ logs to `gta3-100.log`.
 How it goes in beside other mods: it chains the one call of the menu's draw, answers its two text keys at the menu's
 own `CText::Get` calls, and inserts its row into the pause menu when that first opens, after the co-op plugin's CO-OP row
 is in (every page a moved row leads to gets its BACK row moved with it). The page is the exe's unused page 22 (the PS2's
-save-failed page). With eight rows the pause menu's row spacing goes from 24 to 20 so QUIT clears the title bar. A menu
+save-failed page), the vehicle lists page 23. With eight rows the pause menu's row spacing goes from 24 to 20 so QUIT clears the title bar. A menu
 table or call site another mod changed is left alone and logged.
 
 Co-op: the guest runs no mission script, so its own counts mean nothing. The plugin is a co-op extra
 (`include/coop_plugin.h`, copied from `gta-coop-core`: feature bit 16, block tag 128): the host sends its counts twice
-a second and a guest that has them shows the host's checklist, titled "THE HOST'S GAME". Both players need the plugin; without
+a second (with which vehicles each list has) and a guest that has them shows the host's checklist, titled "THE HOST'S GAME". Both players need the plugin; without
 co-op, or with it on one side only, each side shows its own game.
 
 ## GTA Vice City
@@ -41,11 +45,15 @@ rifle range, Trial by Dirt, the test track, PCJ Playground, Cone Crazy, the thre
 Distribution, Checkpoint Charlie), hidden packages, stunt jumps, rampages, stores robbed, Sunshine Autos races and
 imports, properties, paramedic, firefighter and vigilante level 12, taxi fares and Pizza Boy.
 
+Sunshine Autos' four import lists are rows of the page, each opening a page with its six cars, green DONE once
+delivered.
+
 ![pause menu](docs/vc-pause.png)
 ![the page on a co-op guest](docs/vc-guest.png)
+![an import list](docs/vc-vehicles.png)
 
 Install: copy `gtavc-100.asi` into the game folder (beside `gta-vc.exe`, with the ASI loader). Log `gtavc-100.log`.
-The page is the exe's unused page 24; the co-op extra is the same as in III (the guest shows "THE HOST'S GAME"; while
+The page is the exe's unused page 24, the vehicle lists page 23 (both PS2 save pages); the co-op extra is the same as in III (the guest shows "THE HOST'S GAME"; while
 linked the co-op plugin keeps the world running behind the menu, so the game shows through).
 
 ## Build and test
@@ -59,3 +67,5 @@ linked the co-op plugin keeps the world running behind the menu, so the game sho
   (`COOP_REPO`, default `/data/Projects/gtavc-coop-asi`). Keys sent to the Wine window do not reach Vice City headless,
   so with `P100_SHOW=N` the plugin itself requests the pause menu after N s (test only); screenshots `vc-pause.png`,
   `vc-page.png`, `vc-guest-pause.png`, `vc-guest-page.png`.
+- Vehicle lists: `P100_FAKE=1` marks a few vehicles delivered, `P100_SUB=N` opens list N from the page (`sub.png`,
+  `vc-sub.png`); the pair scripts do both (`guest-sub.png`, `vc-guest-sub.png`).
