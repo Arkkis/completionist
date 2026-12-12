@@ -59,13 +59,13 @@ linked the co-op plugin keeps the world running behind the menu, so the game sho
 ## Build and test
 
 - `tools/build.sh` builds `build/gta3-100.asi` and `build/gtavc-100.asi` (clang-cl, MSVC headers and libraries in `/opt/msvc`, or `MSVC=`).
-- `tools/test-iii.sh [seconds]` runs it beside `coop3.asi` in one headless 1.0 game with the co-op repo's runner
-  (`COOP_REPO`, default `/data/Projects/gta3-coop-asi`): after the wait, Escape (xdotool) until the pause menu shows, our
-  page 5 s later (`P100_SHOW=1`); screenshots `build/test/pause.png` and `page.png`.
+- `tools/test-iii.sh [seconds]` runs it alone, no other mod loaded, in one headless 1.0 game with the co-op repo's runner
+  (`COOP_REPO`, default `/data/Projects/gta3-coop-asi`): with `P100_ALONE=1` (test only) the plugin skips the movies and
+  starts a new game itself; the pause menu opens after the wait, our page 5 s later (`P100_SHOW=N`); screenshots
+  `build/test/pause.png` and `page.png`. The single-player screenshots above come from it.
 - `tools/pair-iii.sh [seconds]` does the same on a linked guest beside `coop3.asi` (`guest-pause.png`, `guest-page.png`).
-- `tools/test-vc.sh [seconds]` and `tools/pair-vc.sh [seconds]`: the same for Vice City beside `coopvc.asi`
-  (`COOP_REPO`, default `/data/Projects/gtavc-coop-asi`). Keys sent to the Wine window do not reach Vice City headless,
-  so with `P100_SHOW=N` the plugin itself requests the pause menu after N s (test only); screenshots `vc-pause.png`,
+- `tools/test-vc.sh [seconds]` (alone) and `tools/pair-vc.sh [seconds]` (beside `coopvc.asi`): the same for Vice City
+  (`COOP_REPO`, default `/data/Projects/gtavc-coop-asi`; the opening cutscene holds the pause menu: wait 200 s); screenshots `vc-pause.png`,
   `vc-page.png`, `vc-guest-pause.png`, `vc-guest-page.png`.
 - Vehicle lists: `P100_FAKE=1` marks a few vehicles delivered, `P100_SUB=N` opens list N from the page (`sub.png`,
   `vc-sub.png`); the pair scripts do both (`guest-sub.png`, `vc-guest-sub.png`).

@@ -464,6 +464,46 @@ Panel(void)
 	Draw2DPolygon(bg[0]*sx, bg[1]*sy, bg[2]*sx, bg[3]*sy, bg[4]*sx, bg[5]*sy, bg[6]*sx, bg[7]*sy, &dark);	// top left, top right, bottom left, bottom right
 }
 
+
+// test only (P100_ALONE=1): the plugin with no other mod (screenshots of what a player gets): the logo and intro movies end as on a key
+// press, the game runs without the focus (a headless display has no window manager), and the main menu starts a new game
+static bool testAlone;
+static DWORD WINAPI
+TestAlone(LPVOID)
+{
+	int last = -1;
+	for(;;){
+		int s = VAR(int, 0x9B5F08);
+		if(s != last) Log("test: game state %d", last = s);
+		if(s == 2 || s == 4) InterlockedCompareExchange((LONG*)0x9B5F08, s + 1, s);
+		VAR(int, 0x6D59FC) = 1;
+		Sleep(20);
+	}
+}
+static void
+TestNewGame(void)
+{
+	static int frames;
+	if(!testAlone || VAR(int, 0x9B5F08) != 7 || ++frames != 30) return;	// the main menu, a moment after it shows
+	void *dma = (void*)0xA10B8A, *menu = (void*)0x869630;	// DMAudio, FrontEndMenuManager: the exe's menu > New Game, which is in-line code
+	((void (__thiscall*)(void*))0x5F9D80)(dma);	// DestroyAllGameCreatedEntities
+	((void (__thiscall*)(void*))0x5F9E50)(dma);	// Service
+	VAR(uint8_t, 0x869630 + 0x11) = 1;	// m_bShutDownFrontEndRequested
+	VAR(uint8_t, 0x869630 + 0x39) = 1;	// m_bWantToRestart
+	((void (__thiscall*)(void*, uint8_t))0x5F9CC0)(dma, 0);	// SetEffectsFadeVol
+	((void (__thiscall*)(void*, uint8_t))0x5F9C90)(dma, 0);	// SetMusicFadeVol
+	for(int i = 0; i < 10; i++) ((float*)0x862460)[i] = 0;	// CStats::FavoriteRadioStationList
+	((void (__thiscall*)(void*))0x498E5F)(menu);	// SwitchMenuOnAndOff
+	((void (__thiscall*)(void*, uint32_t))0x5F98D0)(dma, VAR(uint32_t, 0x974B2C));	// ResetTimers(CTimer::m_snTimeInMilliseconds)
+	Log("test: new game started from the main menu");
+}
+static uintptr_t frontendIdle;
+static void __cdecl
+FrontendIdleHook(void)
+{
+	((void(__cdecl*)(void))frontendIdle)();
+	TestNewGame();	// after the front end's frame, as the menu's own New Game happens outside its draw
+}
 static void __fastcall
 DrawHook(void *m, void*, int full)
 {
@@ -560,6 +600,11 @@ Init(void)
 		if(GetEnvironmentVariableA("P100_SUB", env, sizeof(env))) testSub = Clamp(atoi(env), 0, VEH_LISTS - 1);
 	}
 	if(GetEnvironmentVariableA("COOP_RES", env, sizeof(env))) modeInfo = patch::Call(0x600EEB, (void*)ModeInfoHook);
+	if(GetEnvironmentVariableA("P100_ALONE", env, sizeof(env)) && atoi(env) > 0){
+		testAlone = true;
+		frontendIdle = patch::Call(0x4A5BF2, (void*)FrontendIdleHook);	// the app's event handler: call FrontendIdle
+		CreateThread(nullptr, 0, TestAlone, nullptr, 0, nullptr);
+	}
 	if(GetEnvironmentVariableA("P100_FAKE", env, sizeof(env)) && atoi(env) > 0) testFake = true;
 	Log("100%% checklist in: menu draw chained to 0x%X, %d text calls", (unsigned)prevDraw, n);
 }

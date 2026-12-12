@@ -475,6 +475,62 @@ TestPause(LPVOID arg)
 }
 static DWORD testPauseAt, testPageAt;
 
+
+// test only (P100_ALONE=1): the plugin with no other mod (screenshots of what a player gets): the logo and intro movies end as on a key
+// press, the game runs without the focus (a headless display has no window manager), and the main menu starts a new game
+static bool testAlone;
+static DWORD WINAPI
+TestAlone(LPVOID)
+{
+	int last = -1;
+	for(;;){
+		int s = VAR(int, 0x8F5838);
+		if(s != last) Log("test: game state %d", last = s);
+		if(s == 2 || s == 4) InterlockedCompareExchange((LONG*)0x8F5838, s + 1, s);
+		VAR(int, 0x60F000) = 1;
+		Sleep(20);
+	}
+}
+static void
+TestNewGame(void)
+{
+	static int frames;
+	if(!testAlone || VAR(int, 0x8F5838) != 7 || ++frames != 30) return;	// the main menu, a moment after it shows
+	((void (__thiscall*)(void*))0x48AB40)((void*)0x8F59D8);	// CMenuManager::DoSettingsBeforeStartingAGame
+	Log("test: new game started from the main menu");
+}
+
+// COOP_RES=WxH: the exe starts in 640x480x16 unless its settings file says otherwise; psSelectDevice's call to RwEngineGetVideoModeInfo at
+// 0x581ECB comes right after its mode choice (0x6510CC): the choice becomes the deepest full-screen mode of that size (co-op does this
+// itself, so only with P100_ALONE)
+struct VideoMode { int w, h, depth, flags; };
+static uintptr_t modeInfo;
+static void __cdecl
+ModeInfoHook(VideoMode *vm, int idx)
+{
+	typedef void (__cdecl *InfoFn)(VideoMode *, int);
+	int w, h, best = -1, depth = 0;
+	char env[32];
+	if(GetEnvironmentVariableA("COOP_RES", env, sizeof(env)) && sscanf(env, "%dx%d", &w, &h) == 2){
+		for(int i = 0, n = ((int (__cdecl*)(void))0x5A0ED0)(); i < n; i++){	// RwEngineGetNumVideoModes
+			((InfoFn)modeInfo)(vm, i);
+			if(vm->w == w && vm->h == h && (vm->flags & 1) && vm->depth > depth){
+				best = i;
+				depth = vm->depth;
+			}
+		}
+		Log("test: video mode %s %s", env, best < 0 ? "not offered, the game's own stays" : "set");
+	}
+	if(best >= 0) idx = *(int *)0x6510CC = best;
+	((InfoFn)modeInfo)(vm, idx);
+}
+static uintptr_t frontendIdle;
+static void __cdecl
+FrontendIdleHook(void)
+{
+	((void(__cdecl*)(void))frontendIdle)();
+	TestNewGame();	// after the front end's frame, as the menu's own New Game happens outside its draw
+}
 static void __fastcall
 DrawHook(void *m, void*)
 {
@@ -539,6 +595,12 @@ Init(void)
 		testOpen = 1;
 		if(atoi(env) > 1) CreateThread(nullptr, 0, TestPause, (LPVOID)(uintptr_t)atoi(env), 0, nullptr);
 		if(GetEnvironmentVariableA("P100_SUB", env, sizeof(env))) testSub = Clamp(atoi(env), 0, VEH_LISTS - 1);
+	}
+	if(GetEnvironmentVariableA("P100_ALONE", env, sizeof(env)) && atoi(env) > 0){
+		testAlone = true;
+		frontendIdle = patch::Call(0x48E90F, (void*)FrontendIdleHook);	// the app's event handler: call FrontendIdle
+		CreateThread(nullptr, 0, TestAlone, nullptr, 0, nullptr);
+		if(GetEnvironmentVariableA("COOP_RES", env, sizeof(env))) modeInfo = patch::Call(0x581ECB, (void*)ModeInfoHook);
 	}
 	if(GetEnvironmentVariableA("P100_FAKE", env, sizeof(env)) && atoi(env) > 0) testFake = true;
 	Log("100%% checklist in: menu draw chained to 0x%X, %d text calls", (unsigned)prevDraw, n);
