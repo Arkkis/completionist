@@ -1,4 +1,4 @@
-// gta3-100.cpp -- the 100% checklist for GTA III 1.0: what is left for 100%, a page of the pause menu.
+// completionist-iii.cpp -- the 100% checklist for GTA III 1.0: what is left for 100%, a page of the pause menu.
 // Unfinished rows first, finished ones green at the bottom. Beside coop3.asi a co-op guest shows the host's progress.
 #include "../src/patch.h"
 #include <windows.h>
@@ -258,7 +258,7 @@ CoopPluginInit(CoopPluginApiFn api)
 	static CoopPluginDesc desc;
 	desc.interfaceVersion = COOP_PLUGIN_INTERFACE;
 	desc.size = sizeof(desc);
-	desc.name = "gta3-100";
+	desc.name = "completionist-iii";
 	desc.featureBit = FEATURE_BIT;
 	desc.blockTag = BLOCK_TAG;
 	desc.link = LinkEvent;

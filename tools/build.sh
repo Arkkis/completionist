@@ -1,5 +1,5 @@
 #!/bin/sh
-# build/gta3-100.asi and build/gtavc-100.asi with clang-cl against the MSVC headers and libs in /opt/msvc (x86, static CRT)
+# build/completionist-iii.asi and build/completionist-vc.asi with clang-cl against the MSVC headers and libs in /opt/msvc (x86, static CRT)
 set -e
 cd "$(dirname "$0")/.."
 msvc=${MSVC:-/opt/msvc}
@@ -17,5 +17,5 @@ one() {	# one <source> <name>
 	rm -f build/$2.exp build/$2.lib
 	echo build/$2.asi
 }
-one iii/gta3-100.cpp gta3-100
-one vc/gtavc-100.cpp gtavc-100
+one iii/completionist-iii.cpp completionist-iii
+one vc/completionist-vc.cpp completionist-vc

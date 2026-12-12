@@ -1,4 +1,4 @@
-// gtavc-100.cpp -- the 100% checklist for GTA Vice City 1.0: what is left for 100%, a page of the pause menu.
+// completionist-vc.cpp -- the 100% checklist for GTA Vice City 1.0: what is left for 100%, a page of the pause menu.
 // Unfinished rows first, finished ones green at the bottom. Beside coopvc.asi a co-op guest shows the host's progress.
 #include "../src/patch.h"
 #include <windows.h>
@@ -239,7 +239,7 @@ CoopPluginInit(CoopPluginApiFn api)
 	static CoopPluginDesc desc;
 	desc.interfaceVersion = COOP_PLUGIN_INTERFACE;
 	desc.size = sizeof(desc);
-	desc.name = "gtavc-100";
+	desc.name = "completionist-vc";
 	desc.featureBit = FEATURE_BIT;
 	desc.blockTag = BLOCK_TAG;
 	desc.link = LinkEvent;

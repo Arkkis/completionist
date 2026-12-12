@@ -12,17 +12,17 @@ disp=${P100_DISPLAY:-:91}
 wait=${1:-40}
 mkdir -p "$here/build/test"
 cd "$coop"
-ASI_PLUGIN="$here/build/gta3-100.asi" core/tools/asi-run.sh -t $((wait + 400)) -n p100 -d $disp P100_ALONE=1 $([ "$wait" != 0 ] && echo P100_SHOW=$wait) ${P100_SUB:+P100_SUB=$P100_SUB} ${P100_FAKE:+P100_FAKE=$P100_FAKE} ${P100_FIND:+P100_FIND=1} ${P100_TP:+P100_TP=1} &
+ASI_PLUGIN="$here/build/completionist-iii.asi" core/tools/asi-run.sh -t $((wait + 400)) -n p100 -d $disp P100_ALONE=1 $([ "$wait" != 0 ] && echo P100_SHOW=$wait) ${P100_SUB:+P100_SUB=$P100_SUB} ${P100_FAKE:+P100_FAKE=$P100_FAKE} ${P100_FIND:+P100_FIND=1} ${P100_TP:+P100_TP=1} &
 run=$!
 sleep 5
 if [ "$wait" = 0 ]; then
-	for i in $(seq 300); do log=$(find "$coop/gameasi/run/p100" \( -name coop3.log -o -name "gta3-100.log" \) 2>/dev/null | head -1); grep -qs "player put beside" "$log" && break; sleep 1; done
+	for i in $(seq 300); do log=$(find "$coop/gameasi/run/p100" \( -name coop3.log -o -name "completionist-iii.log" \) 2>/dev/null | head -1); grep -qs "player put beside" "$log" && break; sleep 1; done
 	sleep 2; DISPLAY=$disp import -window root "$here/build/test/radar.png"
 	kill $run 2>/dev/null || true; wait $run 2>/dev/null || true
-	find "$coop/gameasi/run/p100" \( -name coop3.log -o -name "gta3-100.log" \) -exec cp {} "$here/build/test/gta3-100.log" \; -quit
+	find "$coop/gameasi/run/p100" \( -name coop3.log -o -name "completionist-iii.log" \) -exec cp {} "$here/build/test/completionist-iii.log" \; -quit
 	exit 0
 fi
-for i in $(seq $((wait + 300))); do log=$(find "$coop/gameasi/run/p100" \( -name coop3.log -o -name "gta3-100.log" \) 2>/dev/null | head -1); grep -qs "menu page in" "$log" && break; sleep 1; done
+for i in $(seq $((wait + 300))); do log=$(find "$coop/gameasi/run/p100" \( -name coop3.log -o -name "completionist-iii.log" \) 2>/dev/null | head -1); grep -qs "menu page in" "$log" && break; sleep 1; done
 DISPLAY=$disp xdotool mousemove 1279 719	# the menu cursor out of the shot (it rests in the middle of the screen)
 sleep 0.5
 DISPLAY=$disp import -window root "$here/build/test/pause.png"
@@ -31,5 +31,5 @@ DISPLAY=$disp import -window root "$here/build/test/page.png"
 if [ -n "$P100_SUB" ]; then sleep 5; DISPLAY=$disp import -window root "$here/build/test/sub.png"; fi
 if [ -n "$P100_FIND" ]; then sleep 2.5; DISPLAY=$disp import -window root "$here/build/test/find.png"; sleep 3; DISPLAY=$disp import -window root "$here/build/test/find2.png"; fi
 kill $run 2>/dev/null || true; wait $run 2>/dev/null || true
-find "$coop/gameasi/run/p100" \( -name coop3.log -o -name "gta3-100.log" \) -exec cp {} "$here/build/test/gta3-100.log" \; -quit
+find "$coop/gameasi/run/p100" \( -name coop3.log -o -name "completionist-iii.log" \) -exec cp {} "$here/build/test/completionist-iii.log" \; -quit
 echo "$here/build/test/pause.png $here/build/test/page.png"

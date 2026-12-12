@@ -1,4 +1,4 @@
-# GTA 100% Progress ASI
+# Completionist
 
 An ASI plugin that shows what is left for 100% completion, for:
 
@@ -23,8 +23,8 @@ its own page: every vehicle the list wants, green DONE once delivered.
 ![the page on a co-op guest](docs/iii-guest.png)
 ![a vehicle list](docs/iii-vehicles.png)
 
-Install: copy `gta3-100.asi` into the game folder (beside `gta3.exe`, with the ASI loader as `dinput8.dll`). The plugin
-logs to `gta3-100.log`.
+Install: copy `completionist-iii.asi` into the game folder (beside `gta3.exe`, with the ASI loader as `dinput8.dll`). The plugin
+logs to `completionist-iii.log`.
 
 How it goes in beside other mods: it chains the one call of the menu's draw, answers its two text keys at the menu's
 own `CText::Get` calls, and inserts its row into the pause menu when that first opens, after the co-op plugin's CO-OP row
@@ -52,7 +52,7 @@ delivered.
 ![the page on a co-op guest](docs/vc-guest.png)
 ![an import list](docs/vc-vehicles.png)
 
-Install: copy `gtavc-100.asi` into the game folder (beside `gta-vc.exe`, with the ASI loader). Log `gtavc-100.log`.
+Install: copy `completionist-vc.asi` into the game folder (beside `gta-vc.exe`, with the ASI loader). Log `completionist-vc.log`.
 The page is the exe's unused page 24, the vehicle lists page 23 (both PS2 save pages); the co-op extra is the same as in III (the guest shows "THE HOST'S GAME"; while
 linked the co-op plugin keeps the world running behind the menu, so the game shows through).
 
@@ -71,7 +71,7 @@ the host's jumps (sent in the co-op block); packages and rampages are the guest'
 
 ## Build and test
 
-- `tools/build.sh` builds `build/gta3-100.asi` and `build/gtavc-100.asi` (clang-cl, MSVC headers and libraries in `/opt/msvc`, or `MSVC=`).
+- `tools/build.sh` builds `build/completionist-iii.asi` and `build/completionist-vc.asi` (clang-cl, MSVC headers and libraries in `/opt/msvc`, or `MSVC=`).
 - `tools/test-iii.sh [seconds]` runs it alone, no other mod loaded, in one headless 1.0 game with the co-op repo's runner
   (`COOP_REPO`, default `/data/Projects/gta3-coop-asi`): with `P100_ALONE=1` (test only) the plugin skips the movies and
   starts a new game itself; the pause menu opens after the wait, our page 5 s later (`P100_SHOW=N`); screenshots
