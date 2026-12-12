@@ -29,6 +29,8 @@ static int32_t *const carTypesCollected = (int32_t*)0x7D52F8;	// CGarages::CarTy
 static void (*const PrintString)(float, float, wchar_t*) = (void(*)(float, float, wchar_t*))0x551040;
 static void (*const SetScale)(float, float) = (void(*)(float, float))0x550230;
 static void (*const SetColor)(CRGBA*) = (void(*)(CRGBA*))0x550170;
+static void (*const Draw2DPolygon)(float, float, float, float, float, float, float, float, const CRGBA*) =
+	(void(*)(float, float, float, float, float, float, float, float, const CRGBA*))0x578520;
 static void (*const SetPropOn)(void) = (void(*)(void))0x550020;
 static void (*const SetFontStyle)(short) = (void(*)(short))0x54FFE0;
 static void (*const SetBackgroundOff)(void) = (void(*)(void))0x5500D0;
@@ -276,7 +278,7 @@ InsertPage(void)
 	// a row per import list, two by two under the percentage, to its page (the exe's unused page 23, the PS2's save-failed
 	// page), then BACK
 	for(int i = 0; i < VEH_LISTS; i++){
-		MenuRow v = { ACT_CHANGE, "P100_V0", 0, SUB, (uint16_t)(i % 2 ? 330 : 28), (uint16_t)(i < 2 ? 98 : 120), 1, 0 };
+		MenuRow v = { ACT_CHANGE, "P100_V0", 0, SUB, (uint16_t)(i % 2 ? 325 : 45), (uint16_t)(i < 2 ? 98 : 120), 1, 0 };
 		v.name[6] += i;
 		c.row[i] = v;
 	}
@@ -350,7 +352,7 @@ DrawPage(void)
 	float pct = AsGuest() ? hostRows.percent : OwnPercent();
 
 	// two columns, unfinished rows first
-	const float colLeft[2] = { 28*sx, 330*sx }, colW = 282*sx, top = 150*sy, rowH = 13*sy;
+	const float colLeft[2] = { 45*sx, 325*sx }, colW = 260*sx, top = 150*sy, rowH = 13*sy;
 	CRGBA white = { 235, 235, 235, 255 }, gold = { 255, 200, 60, 255 }, green = { 90, 200, 90, 255 }, black = { 0, 0, 0, 255 };
 	SetBackgroundOff();
 	SetPropOn();
@@ -412,7 +414,7 @@ DrawSubPage(void)
 	SetColor(&gold);
 	SetRightJustifyOff();
 	snprintf(s, sizeof(s), "%s%d OF %d DELIVERED", AsGuest() ? "THE HOST'S GAME: " : "", Bits(m), VEH_CARS);
-	Text(28*sx, 78*sy, s);
+	Text(45*sx, 78*sy, s);
 	SetScale(0.4f*sx, 0.8f*sy);
 	for(int i = 0; i < VEH_CARS; i++){
 		bool in = (m >> i) & 1;
@@ -447,6 +449,23 @@ TestPause(LPVOID)
 	return 0;
 }
 static DWORD testPauseAt;
+
+// our pages get the big fixed panel of the briefs and map pages (the default is a random, smaller one the
+// two columns did not fit) and a dark backing inside it, or a running world shows through (co-op)
+static void
+Panel(void)
+{
+	float *bg = (float*)0x8187C8;	// menuBg: topLeft, topRight, bottomLeft, bottomRight (x,y), then old (tr,tl,bl,br), then mult (same)
+	static const float want[8] = { 26, 59, 629, 29, 15, 426, 610, 398 };
+	static const int slot[8] = { 2, 3, 0, 1, 4, 5, 6, 7 };	// a corner's place in the old and mult arrays
+	if(VAR(int32_t, 0x869630 + 0x104) >= 255)	// m_nMenuFadeAlpha: settled, the corners are drawn as they are
+		for(int i = 0; i < 8; i++) bg[i] = want[i];
+	else	// sliding in: the next Translate moves from old to ours
+		for(int i = 0; i < 8; i++) bg[16 + slot[i]] = (want[i] - bg[8 + slot[i]]) / 255.0f;
+	float sx = SCREEN_W / 640.0f, sy = SCREEN_H / 448.0f;
+	CRGBA dark = { 8, 8, 12, 215 };
+	Draw2DPolygon(bg[4]*sx, bg[5]*sy, bg[6]*sx, bg[7]*sy, bg[0]*sx, bg[1]*sy, bg[2]*sx, bg[3]*sy, &dark);
+}
 
 static void __fastcall
 DrawHook(void *m, void*, int full)
@@ -484,6 +503,7 @@ DrawHook(void *m, void*, int full)
 		subList = MENU_OPTION;	// the row a list's page is opened from, and BACK there returns to
 		menuPages[SUB].parent = subList;
 	}
+	if(pageIn && (MENU_SCREEN == PAGE || MENU_SCREEN == SUB)) Panel();
 	((void(__fastcall*)(void*, void*, int))prevDraw)(m, nullptr, full);
 	if(pageIn && MENU_SCREEN == PAGE) DrawPage();
 	if(pageIn && MENU_SCREEN == SUB) DrawSubPage();
