@@ -9,6 +9,9 @@ An ASI plugin that shows what is left for 100% completion, for:
 It runs on the original game executables through an ASI loader (Ultimate ASI Loader), works in plain singleplayer,
 and runs beside the co-op ASI mods (`gta3-coop-asi`, `gtavc-coop-asi`) and other mods.
 
+Download: the [releases](../../releases) page has a zip per game (the plugin, this README and the changelog). Put the
+`.asi` beside the game's exe or in its `scripts` folder, with an ASI loader such as Ultimate ASI Loader.
+
 ## GTA III
 
 The pause menu gets a **100% CHECKLIST** row under STATS. Its page shows the percentage, then every 100% item with its
@@ -72,16 +75,28 @@ the host's jumps (sent in the co-op block); packages and rampages are the guest'
 ## Build and test
 
 - `tools/build.sh` builds `build/completionist-iii.asi` and `build/completionist-vc.asi` (clang-cl, MSVC headers and libraries in `/opt/msvc`, or `MSVC=`).
+  The `P100_*` switches below exist only in a test build (`TESTHOOKS=1 tools/build.sh`, into `build/testhooks/`), which the test scripts make themselves.
+- Releases: `.github/workflows/build.yml` builds both on every push; a push to main releases v`VERSION` when `CHANGELOG.md` has its
+  heading and nothing under Unreleased, else a dev prerelease (`tools/package.sh` makes the zips).
 - `tools/test-iii.sh [seconds]` runs it alone, no other mod loaded, in one headless 1.0 game with the co-op repo's runner
-  (`COOP_REPO`, default `/data/Projects/gta3-coop-asi`): with `P100_ALONE=1` (test only) the plugin skips the movies and
+  (`COOP_REPO`, default `../gta3-coop-asi`): with `P100_ALONE=1` (test only) the plugin skips the movies and
   starts a new game itself; the pause menu opens after the wait, our page 5 s later (`P100_SHOW=N`); screenshots
   `build/test/pause.png` and `page.png`. The single-player screenshots above come from it.
 - `tools/pair-iii.sh [seconds]` does the same on a linked guest beside `coop3.asi` (`guest-pause.png`, `guest-page.png`).
 - `tools/test-vc.sh [seconds]` (alone) and `tools/pair-vc.sh [seconds]` (beside `coopvc.asi`): the same for Vice City
-  (`COOP_REPO`, default `/data/Projects/gtavc-coop-asi`; the opening cutscene holds the pause menu: wait 200 s); screenshots `vc-pause.png`,
+  (`COOP_REPO`, default `../gtavc-coop-asi`; the opening cutscene holds the pause menu: wait 200 s); screenshots `vc-pause.png`,
   `vc-page.png`, `vc-guest-pause.png`, `vc-guest-page.png`.
 - Vehicle lists: `P100_FAKE=1` marks a few vehicles delivered, `P100_SUB=N` opens list N from the page (`sub.png`,
   `vc-sub.png`); the pair scripts do both (`guest-sub.png`, `vc-guest-sub.png`).
 - Finders: `P100_FIND=1` opens the finders page and turns the stunt jump finder off (`find.png`, `find2.png`,
   `vc-find.png`, `vc-find2.png`); `P100_TP=1` with a wait of 0 puts the player beside a hidden package and shoots the
   radar (`radar.png`, `vc-radar.png`).
+
+## Community
+
+Discord (a channel for each of the mods): https://discord.gg/hBREqxz3Sc
+
+## License
+
+MIT (`LICENSE`). Not affiliated with Rockstar Games; no game code or data is included: the plugin reads and patches the
+running game.

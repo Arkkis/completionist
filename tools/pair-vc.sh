@@ -5,11 +5,12 @@
 # screenshots build/test/vc-guest-pause.png, vc-guest-page.png, vc-guest-sub.png, logs build/test/{host,join}-completionist-vc.log
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
-coop=${COOP_REPO:-/data/Projects/gtavc-coop-asi}
+coop=${COOP_REPO:-$here/../gtavc-coop-asi}
+TESTHOOKS=1 "$here/tools/build.sh" >/dev/null
 wait=${1:-60}
 mkdir -p "$here/build/test"
 cd "$coop"
-ASI_EXTRA="$here/build/completionist-vc.asi" core/tools/asi-pair.sh -s 3 -t $((wait + 120)) -h "P100_FAKE=1" -g "P100_SHOW=$wait P100_SUB=0" COOP_AUTOSTART=1 COOP_SKIPINTRO=1 COOP_DROPMISSION=intro >/dev/null 2>&1 &
+ASI_EXTRA="$here/build/testhooks/completionist-vc.asi" core/tools/asi-pair.sh -s 3 -t $((wait + 120)) -h "P100_FAKE=1" -g "P100_SHOW=$wait P100_SUB=0" COOP_AUTOSTART=1 COOP_SKIPINTRO=1 COOP_DROPMISSION=intro >/dev/null 2>&1 &
 run=$!
 sleep 5
 logdir=$coop/gameasivc/run/join3

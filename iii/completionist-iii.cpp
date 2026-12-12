@@ -844,6 +844,7 @@ Init(void)
 	}
 	prevBlips = patch::Call(SITE_BLIPS, (void*)RadarHook);
 	if(!prevBlips) Log("the radar's blip call at 0x%X is not a call: another mod changed it, no radar finders", (unsigned)SITE_BLIPS);
+#ifdef TESTHOOKS	// test switches: tools/build.sh with TESTHOOKS=1 only, never in a release
 	char env[16];
 	if(GetEnvironmentVariableA("P100_TP", env, sizeof(env)) && atoi(env) > 0) testTp = 1;
 	if(GetEnvironmentVariableA("P100_FIND", env, sizeof(env)) && atoi(env) > 0) testFind = 1;
@@ -859,6 +860,7 @@ Init(void)
 		if(GetEnvironmentVariableA("COOP_RES", env, sizeof(env))) modeInfo = patch::Call(0x581ECB, (void*)ModeInfoHook);
 	}
 	if(GetEnvironmentVariableA("P100_FAKE", env, sizeof(env)) && atoi(env) > 0) testFake = true;
+#endif
 	Log("100%% checklist in: menu draw chained to 0x%X, %d text calls", (unsigned)prevDraw, n);
 }
 

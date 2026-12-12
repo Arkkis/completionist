@@ -7,12 +7,13 @@
 # the player beside a hidden package, its radar circle (vc-radar.png)
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
-coop=${COOP_REPO:-/data/Projects/gtavc-coop-asi}
+coop=${COOP_REPO:-$here/../gtavc-coop-asi}
+TESTHOOKS=1 "$here/tools/build.sh" >/dev/null
 disp=${P100_DISPLAY:-:93}
 wait=${1:-40}
 mkdir -p "$here/build/test"
 cd "$coop"
-ASI_PLUGIN="$here/build/completionist-vc.asi" core/tools/asi-run.sh -t $((wait + 400)) -n p100vc -d $disp P100_ALONE=1 $([ "$wait" != 0 ] && echo P100_SHOW=$wait) ${P100_SUB:+P100_SUB=$P100_SUB} ${P100_FAKE:+P100_FAKE=$P100_FAKE} ${P100_FIND:+P100_FIND=1} ${P100_TP:+P100_TP=150} &
+ASI_PLUGIN="$here/build/testhooks/completionist-vc.asi" core/tools/asi-run.sh -t $((wait + 400)) -n p100vc -d $disp P100_ALONE=1 $([ "$wait" != 0 ] && echo P100_SHOW=$wait) ${P100_SUB:+P100_SUB=$P100_SUB} ${P100_FAKE:+P100_FAKE=$P100_FAKE} ${P100_FIND:+P100_FIND=1} ${P100_TP:+P100_TP=150} &
 run=$!
 sleep 5
 logdir=$coop/gameasivc/run/p100vc

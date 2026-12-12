@@ -5,12 +5,13 @@
 # build/test/guest-pause.png, guest-page.png, guest-sub.png, logs build/test/{host,join}-completionist-iii.log
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
-coop=${COOP_REPO:-/data/Projects/gta3-coop-asi}
+coop=${COOP_REPO:-$here/../gta3-coop-asi}
+TESTHOOKS=1 "$here/tools/build.sh" >/dev/null
 wait=${1:-60}
 sub=${P100_SUB:-0}
 mkdir -p "$here/build/test"
 cd "$coop"
-ASI_EXTRA="$here/build/completionist-iii.asi" core/tools/asi-pair.sh -s 3 -t $((wait + 150)) -h "P100_FAKE=1" -g "P100_SHOW=$wait P100_SUB=$sub" COOP_AUTOSTART=1 >/dev/null 2>&1 &
+ASI_EXTRA="$here/build/testhooks/completionist-iii.asi" core/tools/asi-pair.sh -s 3 -t $((wait + 150)) -h "P100_FAKE=1" -g "P100_SHOW=$wait P100_SUB=$sub" COOP_AUTOSTART=1 >/dev/null 2>&1 &
 run=$!
 sleep 5
 logdir=$coop/gameasi/run/join3

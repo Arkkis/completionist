@@ -852,6 +852,7 @@ Init(void)
 		n++;
 		a += 4;
 	}
+#ifdef TESTHOOKS	// test switches: tools/build.sh with TESTHOOKS=1 only, never in a release
 	char env[16];
 	if(GetEnvironmentVariableA("P100_SHOW", env, sizeof(env)) && atoi(env) > 0){
 		testOpen = atoi(env);
@@ -870,6 +871,7 @@ Init(void)
 	}
 	if(GetEnvironmentVariableA("P100_FAKE", env, sizeof(env)) && atoi(env) > 0) testFake = true;
 	if(GetEnvironmentVariableA("P100_TP", env, sizeof(env)) && atoi(env) > 0) testTp = atoi(env);
+#endif
 	prevBlips = patch::Call(SITE_BLIPS, (void*)RadarHook);
 	if(!prevBlips) Log("the radar's blip call at 0x%X is not a call: another mod changed it, no radar finders", (unsigned)SITE_BLIPS);
 	Log("100%% checklist in: menu draw chained to 0x%X, %d text calls", (unsigned)prevDraw, n);

@@ -7,12 +7,13 @@
 # with P100_TP=1 and no pause (wait 0) the player beside a hidden package, its radar circle (radar.png)
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
-coop=${COOP_REPO:-/data/Projects/gta3-coop-asi}
+coop=${COOP_REPO:-$here/../gta3-coop-asi}
+TESTHOOKS=1 "$here/tools/build.sh" >/dev/null
 disp=${P100_DISPLAY:-:91}
 wait=${1:-40}
 mkdir -p "$here/build/test"
 cd "$coop"
-ASI_PLUGIN="$here/build/completionist-iii.asi" core/tools/asi-run.sh -t $((wait + 400)) -n p100 -d $disp P100_ALONE=1 $([ "$wait" != 0 ] && echo P100_SHOW=$wait) ${P100_SUB:+P100_SUB=$P100_SUB} ${P100_FAKE:+P100_FAKE=$P100_FAKE} ${P100_FIND:+P100_FIND=1} ${P100_TP:+P100_TP=1} &
+ASI_PLUGIN="$here/build/testhooks/completionist-iii.asi" core/tools/asi-run.sh -t $((wait + 400)) -n p100 -d $disp P100_ALONE=1 $([ "$wait" != 0 ] && echo P100_SHOW=$wait) ${P100_SUB:+P100_SUB=$P100_SUB} ${P100_FAKE:+P100_FAKE=$P100_FAKE} ${P100_FIND:+P100_FIND=1} ${P100_TP:+P100_TP=1} &
 run=$!
 sleep 5
 if [ "$wait" = 0 ]; then
