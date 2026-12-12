@@ -1,0 +1,409 @@
+// gtavc-100.cpp -- the 100% checklist for GTA Vice City 1.0: what is left for 100%, a page of the pause menu.
+// Unfinished rows first, finished ones green at the bottom. Beside coopvc.asi a co-op guest shows the host's progress.
+#include "../src/patch.h"
+#include <windows.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// ---- the 1.0 exe ----
+static const uint32_t ENTRY_10 = 0x267BF0;	// AddressOfEntryPoint of 1.0
+
+struct CRGBA { uint8_t r, g, b, a; };
+
+#define VAR(type, addr) (*(type*)(addr))
+static int32_t ScriptVar(int n) { return ((int32_t*)0x821280)[n]; }	// CTheScripts::ScriptSpace
+#define PACKAGES		VAR(int32_t, 0x94AD28 + 0xA8)	// CWorld::Players[0].m_nCollectedPackages
+#define USJ_FOUND		VAR(int32_t, 0x974B48)	// CStats::NumberOfUniqueJumpsFound
+#define RAMPAGES		VAR(int32_t, 0x974C08)	// CStats::NumberKillFrenziesPassed
+#define PROPERTIES		VAR(int32_t, 0x978E08)	// CStats::NumPropertyOwned
+#define PARAMEDIC		VAR(int32_t, 0x978DB8)	// CStats::HighestLevelAmbulanceMission
+#define FIREFIGHTER		VAR(int32_t, 0x975310)	// CStats::HighestLevelFireMission
+#define VIGILANTE		VAR(int32_t, 0x94DD60)	// CStats::HighestLevelVigilanteMission
+#define PROGRESS_MADE	VAR(float, 0x9B6CDC)
+#define PROGRESS_TOTAL	VAR(float, 0x974B0C)
+static int32_t *const carTypesCollected = (int32_t*)0x7D52F8;	// CGarages::CarTypesCollected[4]
+#define SCREEN_W		VAR(int32_t, 0x9B48D8 + 4)	// RsGlobal.maximumWidth
+#define SCREEN_H		VAR(int32_t, 0x9B48D8 + 8)
+
+static void (*const PrintString)(float, float, wchar_t*) = (void(*)(float, float, wchar_t*))0x551040;
+static void (*const SetScale)(float, float) = (void(*)(float, float))0x550230;
+static void (*const SetColor)(CRGBA*) = (void(*)(CRGBA*))0x550170;
+static void (*const SetPropOn)(void) = (void(*)(void))0x550020;
+static void (*const SetFontStyle)(short) = (void(*)(short))0x54FFE0;
+static void (*const SetBackgroundOff)(void) = (void(*)(void))0x5500D0;
+static void (*const SetCentreOff)(void) = (void(*)(void))0x550110;
+static void (*const SetWrapx)(float) = (void(*)(float))0x550100;
+static void (*const SetJustifyOff)(void) = (void(*)(void))0x550140;
+static void (*const SetRightJustifyOn)(void) = (void(*)(void))0x550060;
+static void (*const SetRightJustifyOff)(void) = (void(*)(void))0x550040;
+static void (*const SetRightJustifyWrap)(float) = (void(*)(float))0x54FFD0;
+static void (*const SetDropColor)(CRGBA*) = (void(*)(CRGBA*))0x54FF30;
+static void (*const SetDropShadowPosition)(short) = (void(*)(short))0x54FF20;
+static void (*const AsciiToUnicode)(const char*, wchar_t*) = (void(*)(const char*, wchar_t*))0x552500;
+
+// ---- the rows (the same as re3-dl's pause-menu page) ----
+static const short storyFlags[] = {
+	224,225,226,227,229,230,231,232,233,235,236,237,238,239,242,244,245,246,248,249,250,251,254,255,257,258,259,260,266,267,
+	268,272,273,269,270,275,276,277,279,280,281,282,284,285,286,288,289,290,298,299,300,301,302,308,309,310 };
+static const struct { const char *name; short flag; const char *where; } oneOffs[] = {	// where: the navigation zone of its start
+	{ "HOTRING", 1597, "DOWNTOWN" }, { "BLOODRING", 1598, "DOWNTOWN" }, { "DIRTRING", 55, "DOWNTOWN" },
+	{ "RIFLE RANGE", 108, "DOWNTOWN" }, { "TRIAL BY DIRT", 363, "DOWNTOWN" }, { "TEST TRACK", 364, "DOWNTOWN" },
+	{ "PCJ PLAYGROUND", 339, "VICE POINT" }, { "CONE CRAZY", 351, "OCEAN BEACH" }, { "RC RAIDER PICKUP", 398, "ESCOBAR INTL" },
+	{ "RC BANDIT RACE", 8241, "VICE POINT" }, { "RC BARON RACE", 8485, "VICE POINT" },
+	{ "CHOPPER CHECKPOINT", 1584, "DOWNTOWN" }, { "CHOPPER CHECKPOINT", 1585, "OCEAN BEACH" },
+	{ "CHOPPER CHECKPOINT", 1586, "VICE POINT" }, { "CHOPPER CHECKPOINT", 1587, "LITTLE HAITI" },
+	{ "DISTRIBUTION", 612, "LITTLE HAITI" }, { "CHECKPOINT CHARLIE", 607, "VICEPORT" },
+};
+#define COUNT(a) ((int)(sizeof(a)/sizeof((a)[0])))
+static int Clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static int Bits(uint32_t v) { int n = 0; for(; v; v &= v - 1) n++; return n; }
+
+static const char*
+OwnRow(int row, int *done, int *total, const char **where)
+{
+	*where = nullptr;
+	if(row == 0){
+		*total = COUNT(storyFlags);
+		*done = 0;
+		for(short f : storyFlags) *done += ScriptVar(f) != 0;
+		return "STORY MISSIONS";
+	}
+	if(row >= 1 && row <= COUNT(oneOffs)){
+		*total = 1;
+		*done = ScriptVar(oneOffs[row-1].flag) != 0;
+		*where = oneOffs[row-1].where;
+		return oneOffs[row-1].name;
+	}
+	row -= COUNT(oneOffs);
+	switch(row){
+	case 1: *total = 100; *done = Clamp(PACKAGES, 0, 100); return "HIDDEN PACKAGES";
+	case 2: *total = 36; *done = Clamp(USJ_FOUND, 0, 36); return "UNIQUE STUNT JUMPS";
+	case 3: *total = 35; *done = Clamp(RAMPAGES, 0, 35); return "RAMPAGES";
+	case 4: *total = 15; *done = Clamp(ScriptVar(1531), 0, 15); return "STORES ROBBED";
+	case 5: *total = 6; *done = 0; for(int f = 1588; f <= 1593; f++) *done += ScriptVar(f) != 0; return "SUNSHINE AUTOS RACES";
+	case 6: *total = 24; *done = 0; for(int g = 0; g < 4; g++) *done += Bits(carTypesCollected[g] & 0x3F); return "SUNSHINE AUTOS IMPORTS";
+	case 7: *total = 15; *done = Clamp(PROPERTIES, 0, 15); return "PROPERTIES";
+	case 8: *total = 12; *done = Clamp(PARAMEDIC, 0, 12); return "PARAMEDIC LEVEL (ONE GO)";
+	case 9: *total = 12; *done = Clamp(FIREFIGHTER, 0, 12); return "FIREFIGHTER LEVEL (ONE GO)";
+	case 10: *total = 12; *done = Clamp(VIGILANTE, 0, 12); return "VIGILANTE LEVEL (ONE GO)";
+	case 11: *total = 100; *done = Clamp(ScriptVar(369), 0, 100); return "TAXI FARES (IN TOTAL)";
+	case 12: *total = 1; *done = ScriptVar(389) != 0; *where = "PIZZA BIKE"; return "PIZZA BOY 10 LEVELS (ONE GO)";
+	}
+	return nullptr;
+}
+
+// ---- co-op: an extra of coopvc.asi (include/coop_plugin.h, its docs/PLUGINS.md) ----
+// The guest runs no mission script, so its own counts mean nothing: the host sends its counts and percentage in a block of the
+// state packet (twice a second: a lost packet is made good by the next), and a guest with them shows the host's checklist.
+// Without co-op, or the other player lacking this plugin, each side shows its own game.
+#include "../include/coop_plugin.h"
+enum { FEATURE_BIT = 16, BLOCK_TAG = 128, BLOCK_ROWS = 40, SEND_MS = 500 };
+static const CoopApi *coop;
+static int32_t coopId = -1;
+static struct { bool valid; int n; uint8_t done[BLOCK_ROWS]; float percent; } hostRows;
+
+static bool
+AsGuest(void)
+{
+	return coop && coopId >= 0 && coop->role() == COOP_ROLE_GUEST && coop->peerHasMe(coopId) && hostRows.valid;
+}
+
+static const char*
+Row(int row, int *done, int *total, const char **where)
+{
+	const char *name = OwnRow(row, done, total, where);	// the names and totals are the game's: the same on both sides
+	if(name && AsGuest()) *done = row < hostRows.n ? hostRows.done[row] : 0;
+	return name;
+}
+
+static float
+OwnPercent(void)
+{
+	return PROGRESS_TOTAL > 0 ? PROGRESS_MADE * 100.0f / PROGRESS_TOTAL : 0;
+}
+
+static int32_t COOP_PLUGIN_CALL
+FillBlock(uint8_t *out, int32_t cap)
+{
+	static uint32_t last;
+	if(coop->role() != COOP_ROLE_HOST) return 0;
+	uint32_t now = coop->nowMs();
+	if(last && (int32_t)(now - last) < SEND_MS) return 0;
+	int n = 0, done, total;
+	const char *where;
+	while(n < BLOCK_ROWS && OwnRow(n, &done, &total, &where)) n++;
+	if(2 + n + 2 > cap) return 0;
+	last = now;
+	uint16_t pct = (uint16_t)(OwnPercent() * 100.0f);
+	out[0] = 1;	// this block's version
+	out[1] = (uint8_t)n;
+	for(int i = 0; i < n; i++){
+		OwnRow(i, &done, &total, &where);
+		out[2 + i] = (uint8_t)Clamp(done, 0, 255);
+	}
+	memcpy(out + 2 + n, &pct, 2);
+	return 2 + n + 2;
+}
+
+static void COOP_PLUGIN_CALL
+ApplyBlock(const uint8_t *data, int32_t len)
+{
+	if(len < 2 || data[0] != 1 || data[1] > BLOCK_ROWS || len < 2 + data[1] + 2) return;
+	if(!hostRows.valid) Log("the host's checklist arrived: %d rows", data[1]);
+	hostRows.n = data[1];
+	memcpy(hostRows.done, data + 2, hostRows.n);
+	uint16_t pct;
+	memcpy(&pct, data + 2 + hostRows.n, 2);
+	hostRows.percent = pct / 100.0f;
+	hostRows.valid = true;
+}
+
+static void COOP_PLUGIN_CALL
+LinkEvent(int32_t event)
+{
+	if(event == COOP_LINK_LOST || event == COOP_LINK_ROLE_NONE) hostRows.valid = false;
+}
+
+extern "C" __declspec(dllexport) void COOP_PLUGIN_CALL
+CoopPluginInit(CoopPluginApiFn api)
+{
+	coop = api(COOP_PLUGIN_INTERFACE);
+	if(!coop){
+		Log("co-op serves no interface %d: each side shows its own checklist", COOP_PLUGIN_INTERFACE);
+		return;
+	}
+	static CoopPluginDesc desc;
+	desc.interfaceVersion = COOP_PLUGIN_INTERFACE;
+	desc.size = sizeof(desc);
+	desc.name = "gtavc-100";
+	desc.featureBit = FEATURE_BIT;
+	desc.blockTag = BLOCK_TAG;
+	desc.link = LinkEvent;
+	desc.fillBlock = FillBlock;
+	desc.applyBlock = ApplyBlock;
+	coopId = coop->registerPlugin(&desc);
+	Log(coopId >= 0 ? "co-op extra registered: a guest shows the host's checklist" : "co-op refused the extra (its log says why): own checklist on each side");
+}
+
+// ---- the menu page: a 100% CHECKLIST row in the pause menu after STATS, leading to the exe's unused page 24 (the PS2's
+// second save-failed page, never shown on PC) with the list and a BACK row. Beside coopvc.asi, whose CO-OP row and page 22 go
+// in at the first front-end frame, ours goes in when the pause menu first opens: the rows are found by name, and every page a
+// moved pause row leads to gets its way back moved with it (BRIEFS, OPTIONS, CO-OP, QUIT). A menu another mod changed is left alone.
+#pragma pack(push, 1)
+struct MenuRow { int16_t action; char name[8]; int8_t slot, target; uint16_t x, y; uint8_t align, pad; };
+struct MenuPage { char name[8]; int8_t prev, parent; MenuRow row[12]; };
+#pragma pack(pop)
+static_assert(sizeof(MenuRow) == 18 && sizeof(MenuPage) == 0xE2, "the 1.0 menu table");
+static MenuPage *const menuPages = (MenuPage*)0x6D8B70;	// aScreens
+#define MENU_SCREEN		VAR(int32_t, 0x869630 + 0xF8)	// FrontEndMenuManager.m_nCurrScreen
+#define MENU_OPTION		VAR(int32_t, 0x869630 + 0x30)	// m_nCurrOption
+static const int PAGE = 24, PAGE_PAUSE = 32, PAGE_NONE = 33, PAGE_STATS = 0, ACT_CHANGE = 4;
+static const uintptr_t SITE_DRAW = 0x4A32AD;	// DrawBackground's call of CMenuManager::Draw(1) for the current page, before CFont::DrawFonts
+static const uintptr_t FN_TEXT_GET = 0x584F30, DRAW_START = 0x49DF40, DRAW_END = 0x4A212D;	// CText::Get; CMenuManager::Draw's body
+static bool pageIn;
+static uintptr_t prevDraw;
+
+static bool
+SameName(const char *a, const char *b)
+{
+	return strncmp(a, b, 8) == 0;
+}
+
+static void
+InsertPage(void)
+{
+	MenuPage *p = menuPages;
+	MenuPage &pause = p[PAGE_PAUSE];
+	int at = -1;
+	for(int i = 0; i < 12; i++) if(SameName(pause.row[i].name, "FEP_STA")) at = i + 1;
+	if(at < 0 || pause.row[11].name[0] || pause.row[11].action || !SameName(p[PAGE].name, "FET_LG") ||
+	   !SameName(p[PAGE].row[0].name, "FEC_SVU") || !SameName(p[PAGE_STATS].row[0].name, "FEDS_TB")){
+		Log("the menu table is not the original's (another mod changed it): no menu page");
+		return;
+	}
+	for(int i = at; i < 12; i++){	// the pages the rows below lead to: their way back moves down a row with them
+		const MenuRow &r = pause.row[i];
+		int t = r.target;
+		if(r.name[0] && r.action == ACT_CHANGE && t >= 0 && t < PAGE_NONE && t != PAGE_PAUSE && p[t].parent == i) p[t].parent = i + 1;
+	}
+	memmove(&pause.row[at + 1], &pause.row[at], (11 - at) * sizeof(MenuRow));
+	MenuRow r = { ACT_CHANGE, "P100_RW", 0, PAGE, 0, 0, 3, 0 };
+	pause.row[at] = r;
+	for(int i = at; i < 12; i++) if(i > 0) pause.row[i].x = pause.row[i].y = 0;	// placed under the row above by the draw
+	MenuPage &c = p[PAGE];
+	MenuRow back = p[PAGE_STATS].row[0];	// the stats page's BACK, at the bottom: to the pause menu on our row
+	memset(&c, 0, sizeof(c));
+	strcpy(c.name, "P100_PG");
+	c.prev = PAGE_NONE;
+	c.parent = at;
+	c.row[0] = back;
+	pageIn = true;
+	Log("menu page in: pause menu row %d, page %d", at, PAGE);
+}
+
+// CText::Get, at its calls inside CMenuManager::Draw: our two keys
+static wchar_t*
+Wide(const char *s, wchar_t *buf)
+{
+	char a[64];
+	strncpy(a, s, sizeof(a) - 1);
+	a[sizeof(a) - 1] = 0;
+	AsciiToUnicode(a, buf);
+	return buf;
+}
+static wchar_t *__fastcall
+TextGetHook(void *text, void*, const char *key)
+{
+	static wchar_t title[32];
+	if(key && (SameName(key, "P100_RW") || SameName(key, "P100_PG"))) return Wide("100% CHECKLIST", title);
+	return ((wchar_t *(__fastcall*)(void*, void*, const char*))FN_TEXT_GET)(text, nullptr, key);
+}
+
+static void
+Text(float x, float y, const char *s)
+{
+	wchar_t buf[128];
+	PrintString(x, y, Wide(s, buf));
+}
+
+// the list, between the page's title (top) and its BACK row (bottom)
+static void
+DrawPage(void)
+{
+	float sx = SCREEN_W / 640.0f, sy = SCREEN_H / 448.0f;
+	struct Line { const char *name; const char *where; int done, total; } lines[40];
+	static char names[40][40];
+	int n = 0;
+	for(int r = 0; n < COUNT(lines); r++){
+		Line l;
+		l.name = Row(r, &l.done, &l.total, &l.where);
+		if(!l.name) break;
+		strncpy(names[n], l.name, sizeof(names[n]) - 1);
+		names[n][sizeof(names[n]) - 1] = 0;
+		l.name = names[n];
+		lines[n++] = l;
+	}
+	float pct = AsGuest() ? hostRows.percent : OwnPercent();
+
+	// two columns, unfinished rows first
+	const float colLeft[2] = { 28*sx, 330*sx }, colW = 282*sx, top = 104*sy, rowH = 13.5f*sy;
+	CRGBA white = { 235, 235, 235, 255 }, gold = { 255, 200, 60, 255 }, green = { 90, 200, 90, 255 }, black = { 0, 0, 0, 255 };
+	SetBackgroundOff();
+	SetPropOn();
+	SetCentreOff();
+	SetJustifyOff();
+	SetWrapx(SCREEN_W);
+	SetRightJustifyWrap(0);
+	SetDropShadowPosition(1);
+	SetDropColor(&black);
+
+	char s[64];
+	SetFontStyle(1);
+	SetScale(0.5f*sx, 0.9f*sy);
+	SetColor(&gold);
+	SetRightJustifyOff();
+	snprintf(s, sizeof(s), AsGuest() ? "THE HOST'S GAME: %d%% DONE" : "%d%% DONE", (int)pct);
+	Text(colLeft[0], 78*sy, s);
+
+	SetScale(0.3f*sx, 0.6f*sy);
+	int perCol = (n + 1) / 2, k = 0;
+	for(int pass = 0; pass < 2; pass++)
+		for(int i = 0; i < n; i++){
+			const Line &l = lines[i];
+			bool finished = l.done >= l.total;
+			if(finished != (pass == 1)) continue;
+			float x = colLeft[k / perCol], y = top + (k % perCol) * rowH;
+			k++;
+			SetColor(finished ? &green : &white);
+			SetRightJustifyOff();
+			Text(x, y, l.name);
+			if(finished) snprintf(s, sizeof(s), "DONE");
+			else if(l.where) snprintf(s, sizeof(s), "%s", l.where);
+			else snprintf(s, sizeof(s), "%d OF %d", l.done, l.total);
+			SetRightJustifyOn();
+			Text(x + colW, y, s);
+		}
+	SetRightJustifyOff();
+	SetDropShadowPosition(0);
+}
+
+// test only (P100_SHOW=N): the pause menu opens N s after the game starts (a key sent to the Wine window does not reach this
+// game headless), our page 5 s after it shows
+#define MENU_STARTUP	VAR(uint8_t, 0x869630 + 0x12)	// m_bStartUpFrontEndRequested: Process opens the pause menu
+#define MENU_ACTIVE		VAR(uint8_t, 0x869630 + 0x38)	// m_bMenuActive
+static int testOpen;
+static DWORD WINAPI
+TestPause(LPVOID)
+{
+	Sleep(testOpen * 1000);
+	for(int i = 0; i < 600 && !pageIn; i++){	// again until it shows (a request during a load or a fade is dropped)
+		if(!MENU_ACTIVE){
+			MENU_STARTUP = 1;
+			Log("test: pause menu requested");
+		}
+		Sleep(3000);
+	}
+	return 0;
+}
+static DWORD testPauseAt;
+
+static void __fastcall
+DrawHook(void *m, void*, int full)
+{
+	static bool tried;
+	if(!tried && MENU_SCREEN == PAGE_PAUSE){	// the first pause menu: co-op's rows are in by then
+		tried = true;
+		InsertPage();
+	}
+	if(testOpen && MENU_SCREEN == PAGE_PAUSE){
+		if(!testPauseAt) testPauseAt = GetTickCount();
+		else if(GetTickCount() - testPauseAt > 5000 && pageIn){
+			MENU_SCREEN = PAGE;
+			MENU_OPTION = 0;
+			VAR(int32_t, 0x869630 + 0x104) = 0;	// as SwitchToNewScreen: m_nMenuFadeAlpha,
+			VAR(int32_t, 0x869630 + 0x108) = 0;	// m_nOptionHighlightTransitionBlend (else the highlight stays on the pause row)
+			testOpen = 0;
+			Log("test: our page opened");
+		}
+	}
+	((void(__fastcall*)(void*, void*, int))prevDraw)(m, nullptr, full);
+	if(pageIn && MENU_SCREEN == PAGE) DrawPage();
+}
+
+static void
+Init(void)
+{
+	uint32_t entry = patch::EntryRva();
+	if(entry != ENTRY_10){
+		Log("not GTA Vice City 1.0 (entry point 0x%X): nothing installed", entry);
+		return;
+	}
+	prevDraw = patch::Call(SITE_DRAW, (void*)DrawHook);
+	if(!prevDraw){
+		Log("the menu draw call at 0x%X is not a call: another mod changed it, nothing installed", (unsigned)SITE_DRAW);
+		return;
+	}
+	// every CText::Get call of the menu's Draw; one another mod pointed elsewhere keeps that mod's target
+	int n = 0;
+	for(uintptr_t a = DRAW_START; a < DRAW_END; a++){
+		uint8_t *p = (uint8_t*)a;
+		if(*p != 0xE8 || a + 5 + *(int32_t*)(p + 1) != FN_TEXT_GET) continue;
+		patch::Call(a, (void*)TextGetHook);
+		n++;
+		a += 4;
+	}
+	char env[16];
+	if(GetEnvironmentVariableA("P100_SHOW", env, sizeof(env)) && atoi(env) > 0){
+		testOpen = atoi(env);
+		CreateThread(nullptr, 0, TestPause, nullptr, 0, nullptr);
+	}
+	Log("100%% checklist in: menu draw chained to 0x%X, %d text calls", (unsigned)prevDraw, n);
+}
+
+BOOL WINAPI
+DllMain(HINSTANCE, DWORD reason, LPVOID)
+{
+	if(reason == DLL_PROCESS_ATTACH) Init();
+	return TRUE;
+}

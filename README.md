@@ -3,11 +3,11 @@
 An ASI plugin that shows what is left for 100% completion, for:
 
 - GTA III (1.0 exe): done
-- GTA Vice City: to do
+- GTA Vice City (1.0 exe): done
 - GTA San Andreas: to do
 
 It runs on the original game executables through an ASI loader (Ultimate ASI Loader), works in plain singleplayer,
-and runs beside the co-op ASI mod (`gta3-coop-asi`) and other mods.
+and runs beside the co-op ASI mods (`gta3-coop-asi`, `gtavc-coop-asi`) and other mods.
 
 ## GTA III
 
@@ -33,10 +33,29 @@ Co-op: the guest runs no mission script, so its own counts mean nothing. The plu
 a second and a guest that has them shows the host's checklist, titled "THE HOST'S GAME". Both players need the plugin; without
 co-op, or with it on one side only, each side shows its own game.
 
+## GTA Vice City
+
+The same page in the Vice City pause menu: a **100% CHECKLIST** row under STATS, beside the co-op plugin's CO-OP row.
+Its rows follow Vice City's 100%: story missions, the one-offs with their district (Hotring, Bloodring, Dirtring, the
+rifle range, Trial by Dirt, the test track, PCJ Playground, Cone Crazy, the three RC jobs, the five chopper checkpoints,
+Distribution, Checkpoint Charlie), hidden packages, stunt jumps, rampages, stores robbed, Sunshine Autos races and
+imports, properties, paramedic, firefighter and vigilante level 12, taxi fares and Pizza Boy.
+
+![pause menu](docs/vc-pause.png)
+![the page on a co-op guest](docs/vc-guest.png)
+
+Install: copy `gtavc-100.asi` into the game folder (beside `gta-vc.exe`, with the ASI loader). Log `gtavc-100.log`.
+The page is the exe's unused page 24; the co-op extra is the same as in III (the guest shows "THE HOST'S GAME"; while
+linked the co-op plugin keeps the world running behind the menu, so the game shows through).
+
 ## Build and test
 
-- `tools/build.sh` builds `build/gta3-100.asi` (clang-cl, MSVC headers and libraries in `/opt/msvc`, or `MSVC=`).
+- `tools/build.sh` builds `build/gta3-100.asi` and `build/gtavc-100.asi` (clang-cl, MSVC headers and libraries in `/opt/msvc`, or `MSVC=`).
 - `tools/test-iii.sh [seconds]` runs it beside `coop3.asi` in one headless 1.0 game with the co-op repo's runner
   (`COOP_REPO`, default `/data/Projects/gta3-coop-asi`): after the wait, Escape (xdotool) until the pause menu shows, our
   page 5 s later (`P100_SHOW=1`); screenshots `build/test/pause.png` and `page.png`.
 - `tools/pair-iii.sh [seconds]` does the same on a linked guest beside `coop3.asi` (`guest-pause.png`, `guest-page.png`).
+- `tools/test-vc.sh [seconds]` and `tools/pair-vc.sh [seconds]`: the same for Vice City beside `coopvc.asi`
+  (`COOP_REPO`, default `/data/Projects/gtavc-coop-asi`). Keys sent to the Wine window do not reach Vice City headless,
+  so with `P100_SHOW=N` the plugin itself requests the pause menu after N s (test only); screenshots `vc-pause.png`,
+  `vc-page.png`, `vc-guest-pause.png`, `vc-guest-page.png`.
