@@ -455,16 +455,13 @@ static DWORD testPauseAt;
 static void
 Panel(void)
 {
-	float *bg = (float*)0x8187C8;	// menuBg: topLeft, topRight, bottomLeft, bottomRight (x,y), then old (tr,tl,bl,br), then mult (same)
+	float *bg = (float*)0x8187C8;	// menuBg: topLeft, topRight, bottomLeft, bottomRight (x,y), then old, then mult, same order
 	static const float want[8] = { 26, 59, 629, 29, 15, 426, 610, 398 };
-	static const int slot[8] = { 2, 3, 0, 1, 4, 5, 6, 7 };	// a corner's place in the old and mult arrays
-	if(VAR(int32_t, 0x869630 + 0x104) >= 255)	// m_nMenuFadeAlpha: settled, the corners are drawn as they are
-		for(int i = 0; i < 8; i++) bg[i] = want[i];
-	else	// sliding in: the next Translate moves from old to ours
-		for(int i = 0; i < 8; i++) bg[16 + slot[i]] = (want[i] - bg[8 + slot[i]]) / 255.0f;
+	for(int i = 0; i < 8; i++)	// the exe's Translate runs every frame: old + 255 * mult lands on ours
+		bg[16 + i] = (want[i] - bg[8 + i]) / 255.0f;
 	float sx = SCREEN_W / 640.0f, sy = SCREEN_H / 448.0f;
 	CRGBA dark = { 8, 8, 12, 215 };
-	Draw2DPolygon(bg[4]*sx, bg[5]*sy, bg[6]*sx, bg[7]*sy, bg[0]*sx, bg[1]*sy, bg[2]*sx, bg[3]*sy, &dark);
+	Draw2DPolygon(bg[0]*sx, bg[1]*sy, bg[2]*sx, bg[3]*sy, bg[4]*sx, bg[5]*sy, bg[6]*sx, bg[7]*sy, &dark);	// top left, top right, bottom left, bottom right
 }
 
 static void __fastcall
