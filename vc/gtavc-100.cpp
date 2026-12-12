@@ -509,6 +509,31 @@ DrawHook(void *m, void*, int full)
 	if(pageIn && MENU_SCREEN == SUB) DrawSubPage();
 }
 
+// test only (COOP_RES=WxH, set by the co-op runner to its Wine desktop's size): the exe starts in 640x480x16 unless its settings file
+// says otherwise, so a capture showed the game in a corner; psSelectDevice's call to RwEngineGetVideoModeInfo (0x642B70) at 0x600EEB
+// comes right after its mode choice (0x783EEC, read back at 0x600EF0): the choice becomes the deepest full-screen mode of that size
+struct VideoMode { int w, h, depth, flags; };
+static uintptr_t modeInfo;
+static void __cdecl
+ModeInfoHook(VideoMode *vm, int idx)
+{
+	typedef void (__cdecl *InfoFn)(VideoMode *, int);
+	int w, h, best = -1, depth = 0;
+	char env[32];
+	if(GetEnvironmentVariableA("COOP_RES", env, sizeof(env)) && sscanf(env, "%dx%d", &w, &h) == 2){
+		for(int i = 0, n = ((int (__cdecl*)(void))0x642B40)(); i < n; i++){	// RwEngineGetNumVideoModes
+			((InfoFn)modeInfo)(vm, i);
+			if(vm->w == w && vm->h == h && (vm->flags & 1) && vm->depth > depth){
+				best = i;
+				depth = vm->depth;
+			}
+		}
+		Log("test: video mode %s %s", env, best < 0 ? "not offered, the game's own stays" : "set");
+	}
+	if(best >= 0) idx = *(int *)0x783EEC = best;
+	((InfoFn)modeInfo)(vm, idx);
+}
+
 static void
 Init(void)
 {
@@ -537,6 +562,7 @@ Init(void)
 		CreateThread(nullptr, 0, TestPause, nullptr, 0, nullptr);
 		if(GetEnvironmentVariableA("P100_SUB", env, sizeof(env))) testSub = Clamp(atoi(env), 0, VEH_LISTS - 1);
 	}
+	if(GetEnvironmentVariableA("COOP_RES", env, sizeof(env))) modeInfo = patch::Call(0x600EEB, (void*)ModeInfoHook);
 	if(GetEnvironmentVariableA("P100_FAKE", env, sizeof(env)) && atoi(env) > 0) testFake = true;
 	Log("100%% checklist in: menu draw chained to 0x%X, %d text calls", (unsigned)prevDraw, n);
 }
