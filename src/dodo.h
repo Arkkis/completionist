@@ -134,7 +134,8 @@ DodoBuy(int k, const V3 &where, bool byGuest)
 		else{
 			money -= DODO_PRICE;
 			dodo.bought = true;
-			say = "Dodo flights bought. Flare runs are sold at the spot next to this one, and at every safehouse.";
+			say = DODO_SPOTS > 2 ? "Dodo flights bought. Flare runs are sold at the spot next to this one, and at every safehouse."
+				: "Dodo flights bought. Flare runs are sold at the spot next to this one.";
 			Log("dodo: flights bought by the %s", byGuest ? "guest" : "player");
 		}
 	}else if(dodo.bought){
