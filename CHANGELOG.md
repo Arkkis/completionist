@@ -3,7 +3,7 @@
 Player-facing changes, newest first. Every change a player would notice gets a line under Unreleased in the commit that
 makes it; a release renames that heading to `## X.Y.Z (date)` (and VERSION names the next one).
 
-## Unreleased
+## 1.1.0 (2026-12-14)
 
 - Dodo flare runs (III and Vice City): buy the Dodo flights once per save, then flare runs that drop a burning flare on
   the nearest package, stunt jump or rampage still to do. Stand in a shop spot and press TAB to buy. A 4th row on the RADAR
@@ -11,6 +11,10 @@ makes it; a release renames that heading to `## X.Y.Z (date)` (and VERSION names
 - Dodo shops: a small spinning plane pickup marks each shop spot, in the game's own pickup style. The flights shop opens
   once you have first had $1,000,000 (kept with the save); before that it stands grey and has no radar icon.
 - Dodo shops: the radar icon beside a safehouse or the hotel is no longer cut off by the game's own blip.
+- Dodo shops: the price over a shop is drawn as the game's own pickup prices (half see-through, fading with distance, only
+  close by, the game's pickup font and size) and no longer shows through buildings.
+- Radar: the Dodo plane and shop icons and the flare marks are drawn whole (a wedge on their left side was missing), and the
+  flying plane's icon points its way from the start (it pointed along the radar's rim while the plane was beyond it).
 - Vice City: things drawn in the world by distance (the Dodo shop pickup, flares) now measure from the real camera
   position; before, Vice City shop pickups were never drawn.
 

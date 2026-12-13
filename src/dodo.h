@@ -40,8 +40,7 @@ static int GameItems(DodoItem *out, int cap);	// what is still to do
 static bool GameItemDone(const DodoItem &f);
 static V2 GameRadar(float x, float y);	// a world point on the radar, on screen (held inside its rim)
 static void GameQuad(const V2 &a, const V2 &b, const V2 &c, const V2 &d, const CRGBA &col);
-static bool GameScreen(const V3 &at, V2 *out);	// a world point on screen, false if behind the camera
-static void GameText(float x, float y, float size, const CRGBA &col, const char *s);	// centred
+static void GamePickupText(const V3 &at, const char *s, uint8_t r, uint8_t g, uint8_t b);	// a text over a pickup at at, as the game draws its own pickups' texts (their range, fade, size and font), not through a building
 static const int32_t DODO_PRICE = 1000000;
 
 // ---- the state ----
@@ -423,13 +422,14 @@ Box(const V2 &c, const V2 &f, const V2 &r, float x0, float y0, float x1, float y
 	V2 cc = { c.x + r.x * x1 + f.x * y1, c.y + r.y * x1 + f.y * y1 }, d = { c.x + r.x * x0 + f.x * y1, c.y + r.y * x0 + f.y * y1 };
 	GameQuad(a, b, cc, d, col);
 }
-// a plane on the radar, black edged: nose along dir in the world (none: up the screen)
+// a plane on the radar, black edged: nose along dir in the world (none: up the screen). The radar's turn is measured from me (the
+// player, inside the radar): measured at a plane beyond the rim, both ends were held on the rim and gave the rim's direction
 static void
-PlaneIcon(const V3 &at, const V2 &dir, uint8_t r, uint8_t g, uint8_t b, float unit)
+PlaneIcon(const V3 &at, const V2 &dir, const V3 &me, uint8_t r, uint8_t g, uint8_t b, float unit)
 {
 	V2 out = GameRadar(at.x, at.y), f = { 0, -1 };
 	if(dir.x * dir.x + dir.y * dir.y > 0.01f){
-		V2 a = GameRadar(at.x - dir.x * 20.0f, at.y - dir.y * 20.0f), c = GameRadar(at.x + dir.x * 20.0f, at.y + dir.y * 20.0f);
+		V2 a = GameRadar(me.x, me.y), c = GameRadar(me.x + dir.x * 20.0f, me.y + dir.y * 20.0f);
 		float dx = c.x - a.x, dy = c.y - a.y, l = sqrtf(dx * dx + dy * dy);
 		if(l > 0.01f) f = V2{ dx / l, dy / l };
 	}
@@ -460,14 +460,15 @@ DodoRadar(float unit)
 	int level = GameLevel(me);
 	for(int k = 0; k < DODO_SPOTS; k++){
 		V3 at = DodoSpotAt(k);
-		if(DodoSpotShown(k) && DodoOpen(k) && GameLevel(at) == level) PlaneIcon(at, V2{ 0, 0 }, 255, DodoRun(k) ? 110 : 220, 30, unit);	// the shops of the player's own island
+		if(DodoSpotShown(k) && DodoOpen(k) && GameLevel(at) == level) PlaneIcon(at, V2{ 0, 0 }, me, 255, DodoRun(k) ? 110 : 220, 30, unit);	// the shops of the player's own island
 	}
 	bool guest = GameGuest();
 	for(const Flare &fl : guest ? dodo.host : dodo.flares) if(fl.on) FlareMark(fl.item.at, unit);
-	if(guest ? dodo.hostFlying : dodo.flying) PlaneIcon(guest ? HostPlaneAt() : dodo.at, guest ? dodo.hostDir : dodo.dir, 255, 255, 255, unit);
+	if(guest ? dodo.hostFlying : dodo.flying) PlaneIcon(guest ? HostPlaneAt() : dodo.at, guest ? dodo.hostDir : dodo.dir, me, 255, 255, 255, unit);
 }
+// each open shop's price over its pickup, as the game's own pickup prices ("IN THE AIR" while a run flies)
 static void
-DodoPrices(float size)
+DodoPrices(void)
 {
 	V3 me; bool f;
 	if(dodoOff || !GamePlayer(&me, &f)) return;
@@ -476,12 +477,10 @@ DodoPrices(float size)
 		if(!DodoSpotShown(k) || !DodoOpen(k) || !dodo.spotFound[k]) continue;
 		V3 s = DodoSpotAt(k);
 		if(Dist2(me, s) > 30.0f * 30.0f) continue;
-		V2 at;
-		if(!GameScreen(V3{ s.x, s.y, s.z + 1.6f }, &at)) continue;
 		char t[24];
 		if(DodoRun(k) && flying) snprintf(t, sizeof(t), "IN THE AIR");
 		else Price(DodoRun(k) ? FLARE_PRICE : DODO_PRICE, t, sizeof(t));
-		GameText(at.x, at.y, size, CRGBA{ 255, (uint8_t)(DodoRun(k) ? 110 : 220), 30, 255 }, t);
+		GamePickupText(V3{ s.x, s.y, s.z + DODO_MODEL_Z }, t, 255, (uint8_t)(DodoRun(k) ? 110 : 220), 30);
 	}
 }
 

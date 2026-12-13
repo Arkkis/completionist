@@ -413,7 +413,7 @@ RadarHook(void)
 			RenderStateSet(RS_SHADEMODE, 2);
 			RenderStateSet(RS_VERTEXALPHA, 0);
 		}
-		DodoPrices(0.5f);
+		DodoPrices();
 	}
 	((void(__cdecl*)(void))prevBlips)();
 	if(ped && !CUTSCENE_RUNNING && dodoShown){	// the shops, flares and plane over the blips: a shop beside a safehouse is not hidden under its icon
@@ -1024,32 +1024,35 @@ GameItemDone(const DodoItem &f)
 }
 static V2 GameRadar(float x, float y) { return OnScreen(x, y); }
 static void
-GameQuad(const V2 &a, const V2 &b, const V2 &c, const V2 &d, const CRGBA &col)
+GameQuad(const V2 &a, const V2 &b, const V2 &c, const V2 &d, const CRGBA &col)	// a, b, c, d around the quad
 {
-	SetVertices(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y, &col, &col, &col, &col);
+	SetVertices(a.x, a.y, b.x, b.y, d.x, d.y, c.x, c.y, &col, &col, &col, &col);	// a rectangle's corners (top left, top right, bottom left, bottom right): fanned 3, 4, 2, 1
 	Im2DRenderPrimitive(PRIM_TRIFAN, spriteVertices, 4);
 }
-static bool
-GameScreen(const V3 &at, V2 *out)
-{
-	V3 s;
-	float w, h;
-	if(!CalcScreenCoors(at, &s, &w, &h, true)) return false;
-	*out = V2{ s.x, s.y };
-	return true;
-}
+static bool (__cdecl *const LineClear)(const V3&, const V3&, bool, bool, bool, bool, bool, bool, bool) =
+	(bool(__cdecl*)(const V3&, const V3&, bool, bool, bool, bool, bool, bool, bool))0x4AEAA0;	// CWorld::GetIsLineOfSightClear
+// as CPickups::DoPickUpEffects and RenderPickUpText draw a pickup's price: 0.7 m over it, within 12 m of the camera (flat), half
+// opaque near and fading out to that, sized by its distance (at most 1), the bank font, no shadow; and not through a building
+// (the game draws no pickup behind one, so neither its text)
 static void
-GameText(float x, float y, float size, const CRGBA &col, const char *s)
+GamePickupText(const V3 &pos, const char *s, uint8_t r, uint8_t g, uint8_t b)
 {
+	const float maxDist = 12.0f;
+	V3 cam = GameCamera(), at = { pos.x, pos.y, pos.z + 0.7f }, sc;
+	float dist = sqrtf((at.x - cam.x) * (at.x - cam.x) + (at.y - cam.y) * (at.y - cam.y)), w, h;
+	if(dist >= maxDist || !CalcScreenCoors(at, &sc, &w, &h, true)) return;
+	if(!LineClear(cam, at, true, false, false, false, false, true, false)) return;	// buildings only, see-through ones ignored
+	float sx = w / 100.0f, sy = h / 100.0f;
+	CRGBA col = { r, g, b, (uint8_t)((1.0f - dist / maxDist) * 128.0f) };
 	FontSetup();
-	SetFontStyle(0);
+	SetDropShadowPosition(0);
+	SetFontStyle(0);	// FONT_BANK
 	SetCentreOn();
 	SetCentreSize(SCREEN_W);
-	SetScale(size * SCREEN_W / 640.0f, size * 1.8f * SCREEN_H / 448.0f);
-	SetColor((CRGBA*)&col);
-	Text(x, y, s);
+	SetScale(sx < 1.0f ? sx : 1.0f, sy < 1.0f ? sy : 1.0f);
+	SetColor(&col);
+	Text(sc.x, sc.y, s);
 	SetCentreOff();
-	SetDropShadowPosition(0);
 }
 
 static int testDodo;	// P100_DODO=1: money, the player into the Dodo flights' spot, then the flare run's, then near the flare
