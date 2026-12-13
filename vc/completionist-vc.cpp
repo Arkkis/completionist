@@ -106,6 +106,13 @@ OwnRow(int row, int *done, int *total, const char **where)
 	return nullptr;
 }
 
+// ---- the Dodo flare runs (src/dodo.h): a pair of shop spots beside the Ocean View hotel (re3-dl's) ----
+struct V2 { float x, y; };
+static const float dodoSpot[][3] = { { 240.0f, -1272.0f, 11.0f }, { 240.0f, -1281.0f, 11.0f } };
+static const int32_t FLARE_PRICE = 50000;
+#define DODO_SLOTS 1	// one flare slot a block: the checklist's rows leave room for one in COOP_PLUGIN_BLOCK_MAX
+#include "../src/dodo.h"
+
 // ---- co-op: an extra of coopvc.asi (include/coop_plugin.h, its docs/PLUGINS.md) ----
 // The guest runs no mission script, so its own counts mean nothing: the host sends its counts and percentage in a block of the
 // state packet (twice a second: a lost packet is made good by the next), and a guest with them shows the host's checklist.
@@ -185,7 +192,7 @@ FillBlock(uint8_t *out, int32_t cap)
 	int n = 0, done, total;
 	const char *where;
 	while(n < BLOCK_ROWS && OwnRow(n, &done, &total, &where)) n++;
-	int len = 2 + n + 2 + VEH_LISTS + 5;
+	int len = 2 + n + 2 + VEH_LISTS + 5 + 1 + DODO_BLOCK;
 	if(len > cap) return 0;
 	last = now;
 	uint16_t pct = (uint16_t)(OwnPercent() * 100.0f);
@@ -199,6 +206,8 @@ FillBlock(uint8_t *out, int32_t cap)
 	for(int g = 0; g < VEH_LISTS; g++) out[2 + n + 2 + g] = (uint8_t)OwnMask(g);	// the cars of each import list
 	uint64_t usj = OwnStuntMask();	// the stunt jumps done, for the guest's radar finder (36 bits)
 	for(int b = 0; b < 5; b++) out[2 + n + 2 + VEH_LISTS + b] = (uint8_t)(usj >> 8 * b);
+	out[2 + n + 2 + VEH_LISTS + 5] = 1;	// the Dodo part's version (after version 3's bytes: an older guest reads up to them and ignores the rest)
+	DodoFill(out + 2 + n + 2 + VEH_LISTS + 6);
 	return len;
 }
 
@@ -219,13 +228,19 @@ ApplyBlock(const uint8_t *data, int32_t len)
 		hostRows.stuntMask = 0;
 		for(int b = 0; b < 5; b++) hostRows.stuntMask |= (uint64_t)data[2 + hostRows.n + 2 + VEH_LISTS + b] << 8 * b;
 	}
+	const uint8_t *d = data + 2 + hostRows.n + 2 + VEH_LISTS + 5;
+	if(data[0] >= 3 && len >= 2 + hostRows.n + 2 + VEH_LISTS + 5 + 1 + DODO_BLOCK && d[0] == 1) DodoApply(d + 1);
+	else DodoHostLost();	// a host without the Dodo part: none shown
 	hostRows.valid = true;
 }
 
 static void COOP_PLUGIN_CALL
 LinkEvent(int32_t event)
 {
-	if(event == COOP_LINK_LOST || event == COOP_LINK_ROLE_NONE) hostRows.valid = false;
+	if(event == COOP_LINK_LOST || event == COOP_LINK_ROLE_NONE){
+		hostRows.valid = false;
+		DodoHostLost();
+	}
 }
 
 extern "C" __declspec(dllexport) void COOP_PLUGIN_CALL
@@ -251,14 +266,14 @@ CoopPluginInit(CoopPluginApiFn api)
 
 // ---- the radar finders: when the player is near an uncollected hidden package, an undone unique stunt jump or a rampage not
 // yet passed, a circle on the radar marks the area it is in (not the spot: a centre moved off it by a hash of its position, the
-// same every time). Each kind turns on and off on the menu's RADAR FINDERS page; all on at every start, nothing saved.
+// same every time). Each kind turns on and off on the menu's RADAR FINDERS page; all on at every start, nothing saved. The page's
+// last row shows or hides the Dodo flare runs (src/dodo.h), whose flights bought are kept with the save either way.
 // On a co-op guest the pickups are the host's (co-op mirrors them) and the stunt jumps done are the host's (our block).
-enum { FIND_PACKAGE, FIND_STUNT, FIND_RAMPAGE, FINDERS_N };
-static bool finderOn[FINDERS_N] = { true, true, true };
-static const char *const finderNames[FINDERS_N] = { "HIDDEN PACKAGE FINDER", "STUNT JUMP FINDER", "RAMPAGE FINDER" };
-static const CRGBA finderColor[FINDERS_N] = { { 0, 200, 255, 100 }, { 255, 0, 200, 110 }, { 255, 80, 0, 110 } };
+enum { FIND_PACKAGE, FIND_STUNT, FIND_RAMPAGE, FIND_DODO, FINDERS_N, CIRCLES = FIND_DODO };
+static bool finderOn[FINDERS_N] = { true, true, true, true };
+static const char *const finderNames[FINDERS_N] = { "HIDDEN PACKAGE FINDER", "STUNT JUMP FINDER", "RAMPAGE FINDER", "DODO FLARE RUNS" };
+static const CRGBA finderColor[CIRCLES] = { { 0, 200, 255, 100 }, { 255, 0, 200, 110 }, { 255, 80, 0, 110 } };
 static const float HINT_RADIUS = 40.0f;
-struct V2 { float x, y; };
 #pragma pack(push, 1)
 struct Pickup { float pos[3]; uint8_t pad0[0x22 - 12]; int16_t model; uint8_t pad1[0x2E - 0x24]; uint8_t type, removed; uint8_t pad2[0x34 - 0x30]; };
 #pragma pack(pop)
@@ -346,6 +361,7 @@ DrawArea(const V2 &c, const CRGBA &col)
 		prev = out;
 	}
 }
+static DWORD testHudAt;	// when the radar first showed (the tests')
 static int testTp;	// P100_TP=N: the player is put beside a hidden package once the radar has shown N s (the opening drive and the hotel scene show it too: 150)
 static void TestTeleport(void);
 static uintptr_t prevBlips;
@@ -355,17 +371,20 @@ static void __cdecl
 RadarHook(void)
 {
 	TestTeleport();
+	if(!testHudAt) testHudAt = GetTickCount();
 	uint8_t *ped = PLAYER_PED;
-	if(ped && !CUTSCENE_RUNNING && (finderOn[0] || finderOn[1] || finderOn[2])){
+	if(ped && !CUTSCENE_RUNNING){
 		V2 me = { *(float*)(ped + 0x34), *(float*)(ped + 0x38) };	// the ped's matrix (+4): its position
-		static bool had[FINDERS_N];
-		for(int k = 0; k < FINDERS_N; k++){
+		static bool had[CIRCLES];
+		for(int k = 0; k < CIRCLES; k++){
 			V2 at;
 			bool any = finderOn[k] && Nearest(k, me, &at);
 			if(any != had[k]) Log("finder: %s %s", finderNames[k], any ? "shows an area" : "shows nothing");
 			had[k] = any;
 			if(any) DrawArea(at, finderColor[k]);
 		}
+		if(dodoShown) DodoRadar(9.0f * SCREEN_H / 448.0f);	// the shops, flares and plane over the circles
+		DodoPrices(0.5f);
 	}
 	((void(__cdecl*)(void))prevBlips)();
 }
@@ -425,12 +444,13 @@ SubRows(void)
 		v.row[0] = backRow;
 		return;
 	}
-	for(int i = 0; i < 3; i++){
+	for(int i = 0; i < FINDERS_N; i++){
 		MenuRow t = { ACT_CHANGE, "P100_F0", 0, PAGE_STATS, 45, (uint16_t)(110 + i * 24), 1, 0 };
 		t.name[6] += i;
 		v.row[i] = t;
 	}
-	v.row[3] = backRow;
+	v.row[FINDERS_N] = backRow;
+	v.row[FINDERS_N].y = 380;	// below the help text (the stats page's BACK sits in it)
 }
 static uintptr_t prevDraw;
 
@@ -661,9 +681,14 @@ DrawFindersPage(void)
 		"NEAR SOMETHING NOT YET DONE, A CIRCLE ON",
 		"THE RADAR SHOWS THE AREA IT IS IN:",
 		"BLUE A HIDDEN PACKAGE, PINK A STUNT JUMP,",
-		"ORANGE A RAMPAGE. ALL ARE ON AT EVERY START.",
+		"ORANGE A RAMPAGE.",
+		"DODO FLARE RUNS: A SHOP BY THE OCEAN VIEW HOTEL",
+		"SELLS THE DODO FLIGHTS, THEN FLARE RUNS: A PLANE",
+		"DROPS A FLARE ON THE NEAREST THING STILL TO DO.",
+		"ALL ON AT EVERY START. FLIGHTS BOUGHT ARE KEPT",
+		"WITH THE SAVE, ON OR OFF.",
 	};
-	for(int i = 0; i < COUNT(help); i++) Text(45*sx, 210*sy + i * 16*sy, help[i]);
+	for(int i = 0; i < COUNT(help); i++) Text(45*sx, 214*sy + i * 16*sy + (i >= 4 ? 6*sy : 0) + (i >= 7 ? 6*sy : 0), help[i]);
 	SetDropShadowPosition(0);
 }
 
@@ -751,6 +776,7 @@ DrawHook(void *m, void*, int full)
 	static int lastScreen = -1, lastOption;
 	if(pageIn && MENU_SCREEN == PAGE_STATS && lastScreen == SUB && subList >= VEH_LISTS && lastOption >= 0 && lastOption < FINDERS_N){
 		finderOn[lastOption] = !finderOn[lastOption];	// a toggle row was chosen: back on it, the finder flipped
+		dodoShown = finderOn[FIND_DODO];
 		Log("%s %s", finderNames[lastOption], finderOn[lastOption] ? "on" : "off");
 		MENU_SCREEN = SUB;
 		MENU_OPTION = lastOption;
@@ -830,6 +856,268 @@ ModeInfoHook(VideoMode *vm, int idx)
 	((InfoFn)modeInfo)(vm, idx);
 }
 
+// ---- the Dodo flare runs' game glue (src/dodo.h) and their hooks ----
+static void *(__cdecl *const GetPed)(int32_t) = (void*(__cdecl*)(int32_t))0x4C0000;	// CPools::GetPed
+static void *(__cdecl *const GetVehicle)(int32_t) = (void*(__cdecl*)(int32_t))0x4BFFC0;	// CPools::GetVehicle
+static int32_t (__cdecl *const GetVehicleRef)(void*) = (int32_t(__cdecl*)(void*))0x4BFFE0;
+static void (__cdecl *const SetHelpMessage)(const wchar_t*, bool, bool) = (void(__cdecl*)(const wchar_t*, bool, bool))0x55BFC0;	// CHud::SetHelpMessage
+static void (__cdecl *const RegisterCorona)(uint32_t, uint8_t, uint8_t, uint8_t, uint8_t, const V3&, float, float, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, float, bool, float) =
+	(void(__cdecl*)(uint32_t, uint8_t, uint8_t, uint8_t, uint8_t, const V3&, float, float, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, float, bool, float))0x5427A0;
+static void (__cdecl *const AddLight)(uint8_t, V3, V3, float, float, float, float, uint8_t, bool) =
+	(void(__cdecl*)(uint8_t, V3, V3, float, float, float, float, uint8_t, bool))0x567700;	// CPointLights::AddLight
+static void *(__cdecl *const AddParticle)(int, const V3&, const V3&, void*, float, int, int, int, int) =
+	(void*(__cdecl*)(int, const V3&, const V3&, void*, float, int, int, int, int))0x5648F0;
+static float (__cdecl *const FindGroundZ)(float, float, float, bool*) = (float(__cdecl*)(float, float, float, bool*))0x4D53A0;	// CWorld::FindGroundZFor3DCoord
+static int (__cdecl *const LevelAt)(const V3*) = (int(__cdecl*)(const V3*))0x4DD300;	// CTheZones::GetLevelFromPosition
+static bool (__cdecl *const CalcScreenCoors)(const V3&, V3*, float*, float*, bool) = (bool(__cdecl*)(const V3&, V3*, float*, float*, bool))0x5778B0;
+static void (__cdecl *const RequestModel)(int, int) = (void(__cdecl*)(int, int))0x40E310;
+static void *(__cdecl *const VehicleNew)(uint32_t) = (void*(__cdecl*)(uint32_t))0x5BAB20;	// CVehicle::operator new (the vehicle pool)
+static void (__thiscall *const BoatCtor)(void*, int, uint8_t) = (void(__thiscall*)(void*, int, uint8_t))0x5A6470;
+static void (__thiscall *const SetHeading)(void*, float) = (void(__thiscall*)(void*, float))0x4BBA80;	// CMatrix: a Z rotation, its position kept (CPlaceable::SetHeading inlined: on the entity's matrix, entity + 4)
+static void (__thiscall *const UpdateRW)(void*) = (void(__thiscall*)(void*))0x4DF8F0;	// CMatrix::UpdateRW
+static void (__thiscall *const UpdateRwFrame)(void*) = (void(__thiscall*)(void*))0x489360;
+static void (__thiscall *const RemoveAndAdd)(void*) = (void(__thiscall*)(void*))0x4BAEE0;	// CPhysical: its world sectors again
+static void (__cdecl *const WorldAdd)(void*) = (void(__cdecl*)(void*))0x4DB3F0;
+static void (__cdecl *const WorldRemove)(void*) = (void(__cdecl*)(void*))0x4DB310;
+static void (*const SetCentreOn)(void) = (void(*)(void))0x550120;
+static void (*const SetCentreSize)(float) = (void(*)(float))0x5500F0;
+enum { MI_SKIMMER = 190, PERMANENT_VEHICLE = 4, STREAM_DEPENDENCY = 4, STATUS_ABANDONED = 4, CARLOCK_LOCKED = 2,
+	PARTICLE_CARFLAME = 27, PARTICLE_ENGINE_SMOKE2 = 58 };
+#define MONEY			VAR(int32_t, 0x94AD28 + 0xA0)	// CWorld::Players[0].m_nMoney
+#define GAME_MS			VAR(uint32_t, 0x974B2C)	// CTimer::m_snTimeInMilliseconds
+#define FRAME_COUNT		VAR(uint32_t, 0xA0D898)
+#define VALID_SAVE_NAME	((const char*)0x978428)
+
+static bool
+PedAt(uint8_t *ped, V3 *pos, bool *onFoot)
+{
+	if(!ped) return false;
+	uint8_t *veh = *(bool*)(ped + 0x3AC) ? *(uint8_t**)(ped + 0x3A8) : nullptr;	// bInVehicle, m_pMyVehicle
+	*onFoot = !veh;
+	float *p = (float*)((veh ? veh : ped) + 0x34);
+	*pos = V3{ p[0], p[1], p[2] };
+	return true;
+}
+static bool GamePlayer(V3 *pos, bool *onFoot) { return !CUTSCENE_RUNNING && PedAt(PLAYER_PED, pos, onFoot); }
+static bool
+GameAvatar(V3 *pos, bool *onFoot)
+{
+	if(!coop || coopId < 0 || coop->role() != COOP_ROLE_HOST || !coop->peerHasMe(coopId)) return false;
+	int32_t ref = coop->otherPed();
+	return ref >= 0 && PedAt((uint8_t*)GetPed(ref), pos, onFoot);
+}
+static bool GameGuest(void) { return AsGuest(); }
+static int32_t &GameMoney(void) { return MONEY; }
+static uint32_t GameMs(void) { return GAME_MS; }
+static uint32_t GameFrame(void) { return FRAME_COUNT; }
+static V3 GameCamera(void) { float *p = (float*)(0x7E4688 + 0x34); return V3{ p[0], p[1], p[2] }; }	// TheCamera's matrix: its position
+static void GameHelp(const wchar_t *s) { SetHelpMessage(s, false, false); }
+static bool testBuyKey;	// P100_DODO: the test's TAB press
+static bool
+GameBuyKey(void)
+{
+	if(testBuyKey) return true;
+	DWORD pid = 0;
+	HWND w = GetForegroundWindow();
+	if(!w || !GetWindowThreadProcessId(w, &pid) || pid != GetCurrentProcessId()) return false;
+	return (GetAsyncKeyState(VK_TAB) & 0x8000) != 0;
+}
+static void
+GameCorona(uint32_t id, uint8_t r, uint8_t g, uint8_t b, const V3 &at, float size, float range)
+{
+	RegisterCorona(id, r, g, b, 255, at, size, range, 0, 0, 0, 1, 0, 0.0f, false, 1.5f);
+}
+static void GameLight(const V3 &at, float radius, float r, float g, float b) { AddLight(0, at, V3{ 0, 0, 0 }, radius, r, g, b, 0, false); }
+static void
+GameParticle(bool smoke, const V3 &at, float rise, float size)
+{
+	AddParticle(smoke ? PARTICLE_ENGINE_SMOKE2 : PARTICLE_CARFLAME, at, V3{ 0, 0, rise }, nullptr, size, 0, 0, 0, 0);
+}
+static float GameGroundZ(float x, float y, float z, bool *found) { return FindGroundZ(x, y, z, found); }
+static int GameLevel(const V3 &at) { return LevelAt(&at); }
+// Vice City has no Dodo that flies: the Skimmer (re3-dl's choice), placed here each frame: static (no physics moving it), no
+// collision, engine on, locked, abandoned, and proof to all
+static int32_t
+GamePlaneMake(const V3 &at, float heading)
+{
+	if(*(uint8_t*)(0x94DDD0 + MI_SKIMMER * 0x14 + 8) != 1){	// CStreaming::ms_aInfoForModel[..].m_loadState: not loaded
+		RequestModel(MI_SKIMMER, STREAM_DEPENDENCY);
+		return -1;
+	}
+	uint8_t *v = (uint8_t*)VehicleNew(0x4C0);	// sizeof(CBoat)
+	if(!v) return -1;
+	BoatCtor(v, MI_SKIMMER, PERMANENT_VEHICLE);
+	SetHeading(v + 4, heading);
+	float *p = (float*)(v + 0x34);
+	p[0] = at.x; p[1] = at.y; p[2] = at.z;
+	v[0x50] = (v[0x50] & 7) | STATUS_ABANDONED << 3;	// m_status
+	v[0x51] = (v[0x51] & ~1) | 4;	// not bUsesCollision; bIsStatic
+	v[0x52] |= 2;	// bExplosionProof
+	v[0x53] |= 0x1E;	// bBulletProof, bFireProof, bCollisionProof, bMeleeProof
+	v[0x1F9] |= 0x10;	// bEngineOn
+	*(int32_t*)(v + 0x230) = CARLOCK_LOCKED;
+	WorldAdd(v);
+	return GetVehicleRef(v);
+}
+static void *GamePlane(int32_t ref) { return GetVehicle(ref); }
+static void
+GamePlanePlace(void *v, const V3 &at, float heading)
+{
+	uint8_t *e = (uint8_t*)v;
+	SetHeading(e + 4, heading);
+	float *p = (float*)(e + 0x34);
+	p[0] = at.x; p[1] = at.y; p[2] = at.z;
+	UpdateRW(e + 4);
+	UpdateRwFrame(e);
+	RemoveAndAdd(e);
+}
+static void
+GamePlaneRemove(void *v)
+{
+	WorldRemove(v);
+	((void(__thiscall*)(void*, int))(*(void***)v)[2])(v, 1);	// its deleting destructor (VC: slot 2, after Add and Remove)
+}
+static int
+GameItems(DodoItem *out, int cap)
+{
+	int n = 0;
+	for(int i = 0; i < NUM_PICKUPS && n < cap; i++){
+		const Pickup &p = pickups[i];
+		if(p.removed) continue;
+		uint8_t kind = p.type == PICKUP_COLLECTABLE1 ? FLARE_PACKAGE : p.model == MODEL_KILLFRENZY ? FLARE_RAMPAGE : 0;
+		if(kind) out[n++] = DodoItem{ kind, (int16_t)i, V3{ p.pos[0], p.pos[1], p.pos[2] }, true };
+	}
+	uint64_t done = OwnStuntMask();
+	for(int i = 0; i < COUNT(usjStart) && n < cap; i++)
+		if(!((done >> i) & 1)) out[n++] = DodoItem{ FLARE_JUMP, (int16_t)i, V3{ usjStart[i][0], usjStart[i][1], 0 }, false };
+	return n;
+}
+static bool
+GameItemDone(const DodoItem &f)
+{
+	if(f.kind == FLARE_JUMP) return (OwnStuntMask() >> f.index) & 1;
+	if(f.index < 0 || f.index >= NUM_PICKUPS) return true;
+	const Pickup &p = pickups[f.index];
+	return p.removed || (f.kind == FLARE_PACKAGE ? p.type != PICKUP_COLLECTABLE1 : p.model != MODEL_KILLFRENZY);
+}
+static V2 GameRadar(float x, float y) { return OnScreen(x, y); }
+static void GameQuad(const V2 &a, const V2 &b, const V2 &c, const V2 &d, const CRGBA &col) { Draw2DPolygon(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y, &col); }
+static bool
+GameScreen(const V3 &at, V2 *out)
+{
+	V3 s;
+	float w, h;
+	if(!CalcScreenCoors(at, &s, &w, &h, true)) return false;
+	*out = V2{ s.x, s.y };
+	return true;
+}
+static void
+GameText(float x, float y, float size, const CRGBA &col, const char *s)
+{
+	CRGBA black = { 0, 0, 0, 255 };
+	SetBackgroundOff();
+	SetPropOn();
+	SetJustifyOff();
+	SetRightJustifyOff();
+	SetWrapx(SCREEN_W);
+	SetDropShadowPosition(1);
+	SetDropColor(&black);
+	SetFontStyle(1);
+	SetCentreOn();
+	SetCentreSize(SCREEN_W);
+	SetScale(size * SCREEN_W / 640.0f, size * 1.8f * SCREEN_H / 448.0f);
+	SetColor((CRGBA*)&col);
+	Text(x, y, s);
+	SetCentreOff();
+	SetDropShadowPosition(0);
+}
+
+static int testDodo;	// P100_DODO=1: money, the player into the Dodo flights' spot, then the flare run's, then facing the flare as the plane comes
+static void
+TestDodo(void)
+{
+	static DWORD since, at;
+	static int stage;
+	if(!testDodo || !PLAYER_PED || CUTSCENE_RUNNING || !testHudAt) return;	// from 220 s after the radar first showed (past the opening drive, the hotel scene and the Ken's office one)
+	DWORD now = GetTickCount();
+	if(!since) since = testHudAt;
+	if(now - since < 220000) return;
+	uint8_t *ped = PLAYER_PED;
+	float *pos = (float*)(ped + 0x34), *speed = (float*)(ped + 0x70);
+	auto put = [&](float x, float y, float z, float face){
+		pos[0] = x; pos[1] = y; pos[2] = z;
+		speed[0] = speed[1] = speed[2] = 0;
+		*(float*)(ped + 0x374) = *(float*)(ped + 0x378) = face;	// m_fRotationCur, m_fRotationDest
+	};
+	auto spot = [&](int k, float dx){
+		bool found = false;
+		float z = FindGroundZ(dodoSpot[k][0] + dx, dodoSpot[k][1], dodoSpot[k][2] + 3.0f, &found);
+		put(dodoSpot[k][0] + dx, dodoSpot[k][1], (found ? z : dodoSpot[k][2]) + 1.0f, 1.5708f);	// facing -x: the spot ahead
+	};
+	if(stage == 0){ MONEY = 2000000; Log("test: dodo: money $2,000,000"); stage = 1; at = now; }
+	if(stage == 1){ spot(0, 4.0f); if(now - at > 2000){ stage = 2; at = now; } }
+	else if(stage == 2){ spot(0, 0.0f); testBuyKey = now - at > 600 && now - at < 900; if(now - at > 1500){ stage = 3; at = now; } }
+	else if(stage == 3){ spot(1, 4.0f); if(now - at > 3000){ Log("test: dodo: beside the flare run's spot"); stage = 4; at = now; } }
+	else if(stage == 4){ spot(1, 4.0f); if(now - at > 8000){ stage = 5; at = now; } }
+	else if(stage == 5){ spot(1, 0.0f); testBuyKey = now - at > 600 && now - at < 900; if(now - at > 1500){ stage = 6; testBuyKey = false; at = now; } }
+	else if(stage == 6 && dodo.flying && dodo.started){	// the plane 150 m short of the buyer: the player faces the flare's way
+		V3 me = { pos[0], pos[1], pos[2] };
+		if(Dist2(dodo.at, me) < 150.0f * 150.0f){
+			V3 f = dodo.run.item.at;
+			float dx = f.x - me.x, dy = f.y - me.y;
+			*(float*)(ped + 0x374) = *(float*)(ped + 0x378) = atan2f(-dx, dy);
+			Log("test: dodo: the player faces the flare's way, the plane coming");
+			stage = 7; at = now;
+		}
+	}else if(stage == 7){	// the flare dropped: the player 16 m short of where it lands, on the plane's side, facing it
+		if(dodo.dropped){
+			V3 f = dodo.run.item.at;
+			float x = f.x - dodo.dir.x * 16.0f, y = f.y - dodo.dir.y * 16.0f;
+			bool found = false;
+			float z = FindGroundZ(x, y, f.z + 3.0f, &found);
+			put(x, y, (found ? z : f.z) + 1.0f, atan2f(-dodo.dir.x, dodo.dir.y));
+			Log("test: dodo: by the flare");
+			stage = 8; at = now;
+		}
+	}else if(stage == 8){
+		if(!dodo.flying){ Log("test: dodo: done"); testDodo = 0; }
+	}
+}
+
+static uintptr_t prevPickups, prevSave, prevLoad, prevReInit;
+static const uintptr_t SITE_PICKUPS = 0x4A45DC, SITE_SAVE = 0x61D8FD, SITE_LOAD = 0x4A470F, SITE_REINIT = 0x4A46F1;
+// CGame::Process's call of CPickups::Update: the Dodo's frame after the pickups'
+static void __cdecl
+PickupsHook(void)
+{
+	((void(__cdecl*)(void))prevPickups)();
+	TestDodo();
+	DodoFrame();
+	DodoPlane();
+}
+// C_PcSave::SaveSlot's GenericSave: once the save is written, ours beside it
+static bool __cdecl
+SaveHook(int file)
+{
+	bool ok = ((bool(__cdecl*)(int))prevSave)(file);
+	if(ok) DodoSaved(VALID_SAVE_NAME);
+	return ok;
+}
+// CGame::InitialiseWhenRestarting: ReInitGameObjectVariables (a new game or a load: none bought), then GenericLoad (ours beside it)
+static void __cdecl
+ReInitHook(void)
+{
+	DodoReset();
+	((void(__cdecl*)(void))prevReInit)();
+}
+static bool __cdecl
+LoadHook(void)
+{
+	bool ok = ((bool(__cdecl*)(void))prevLoad)();
+	if(ok) DodoLoaded(VALID_SAVE_NAME);
+	return ok;
+}
+
 static void
 Init(void)
 {
@@ -871,9 +1159,22 @@ Init(void)
 	}
 	if(GetEnvironmentVariableA("P100_FAKE", env, sizeof(env)) && atoi(env) > 0) testFake = true;
 	if(GetEnvironmentVariableA("P100_TP", env, sizeof(env)) && atoi(env) > 0) testTp = atoi(env);
+	if(GetEnvironmentVariableA("P100_DODO", env, sizeof(env)) && atoi(env) > 0) testDodo = 1;
 #endif
 	prevBlips = patch::Call(SITE_BLIPS, (void*)RadarHook);
 	if(!prevBlips) Log("the radar's blip call at 0x%X is not a call: another mod changed it, no radar finders", (unsigned)SITE_BLIPS);
+	prevPickups = patch::Call(SITE_PICKUPS, (void*)PickupsHook);
+	prevSave = patch::Call(SITE_SAVE, (void*)SaveHook);
+	prevLoad = patch::Call(SITE_LOAD, (void*)LoadHook);
+	prevReInit = patch::Call(SITE_REINIT, (void*)ReInitHook);
+	if(!prevPickups || !prevSave || !prevLoad || !prevReInit){	// all or none: undo the ones made
+		if(prevPickups) patch::Call(SITE_PICKUPS, (void*)prevPickups);
+		if(prevSave) patch::Call(SITE_SAVE, (void*)prevSave);
+		if(prevLoad) patch::Call(SITE_LOAD, (void*)prevLoad);
+		if(prevReInit) patch::Call(SITE_REINIT, (void*)prevReInit);
+		dodoOff = true;
+		Log("a call the Dodo flare runs need is not a call (another mod changed it): no Dodo flare runs");
+	}
 	Log("100%% checklist in: menu draw chained to 0x%X, %d text calls", (unsigned)prevDraw, n);
 }
 
