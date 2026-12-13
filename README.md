@@ -61,11 +61,21 @@ linked the co-op plugin keeps the world running behind the menu, so the game sho
 
 ## Radar finders (III and Vice City)
 
-The checklist page has a **RADAR FINDERS** row. Its page toggles three finders: hidden packages, unique stunt jumps
-and rampages. Near one not yet done, a circle on the radar shows the 40 m area it is in (blue a package, pink a
+The checklist page has a **RADAR FINDERS** row. Its page toggles four rows: three finders (hidden packages, unique
+stunt jumps and rampages) and the Dodo flare runs. Near one not yet done, a circle on the radar shows the 40 m area it is in (blue a package, pink a
 stunt jump, orange a rampage); the item itself is somewhere inside, not at the centre (the centre is moved by a hash
-of the item's position). All three are on at every start; nothing is saved. A co-op guest's stunt jump finder uses
+of the item's position). All four rows are on at every start; the switches are not saved. A co-op guest's stunt jump finder uses
 the host's jumps (sent in the co-op block); packages and rampages are the guest's mirrored world.
+
+**Dodo flare runs** (from re3-dl's co-op extras). Standing in a shop spot and pressing TAB buys the Dodo flights once per
+save ($1,000,000); the spot beside it then sells flare runs the same way ($25,000 in III, $50,000 in Vice City). A plane (the Dodo in III, the Skimmer in
+Vice City) flies over the buyer and drops a burning flare on the nearest hidden package, stunt jump or rampage still to
+do; the flare burns, with a red mark on the radar, until that thing is done. The spots show a corona and their price;
+in III one is beside each safehouse (Portland, Staunton, Shoreside), in Vice City by the Ocean View Hotel. Bought
+flights and burning flares are kept per save in a file beside it (`<save>.completionist`), so they stay bought when the
+row is turned off and on, or the game restarted. Off hides the spots, the plane and the flares. In co-op the host's
+flights, flares and plane show on the guest (co-op feature 16, block tag 128); the guest's avatar buys with the host's
+money (by walking into the spot: the host cannot read the guest's keys).
 
 ![finders page](docs/iii-finders.png)
 ![a radar circle](docs/iii-radar.png)
@@ -90,7 +100,9 @@ the host's jumps (sent in the co-op block); packages and rampages are the guest'
   `vc-sub.png`); the pair scripts do both (`guest-sub.png`, `vc-guest-sub.png`).
 - Finders: `P100_FIND=1` opens the finders page and turns the stunt jump finder off (`find.png`, `find2.png`,
   `vc-find.png`, `vc-find2.png`); `P100_TP=1` with a wait of 0 puts the player beside a hidden package and shoots the
-  radar (`radar.png`, `vc-radar.png`).
+  radar (`radar.png`, `vc-radar.png`); `P100_DODO=1` with a wait of 0 gives money, buys the flights and a flare run and
+  shoots the shop, the plane coming and the flare (`dodo-shop.png`, `dodo-plane.png`, `dodo-flare.png`, `dodo-flare2.png`,
+  `vc-dodo-*.png`).
 
 ## Community
 

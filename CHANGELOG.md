@@ -5,6 +5,10 @@ makes it; a release renames that heading to `## X.Y.Z (date)` (and VERSION names
 
 ## Unreleased
 
+- Dodo flare runs (III and Vice City): buy the Dodo flights once per save, then flare runs that drop a burning flare on
+  the nearest package, stunt jump or rampage still to do. Stand in a shop spot and press TAB to buy. A 4th row on the RADAR
+  FINDERS page; bought flights stay with the save.
+
 ## 1.0.0 (2026-12-13)
 
 - GTA III and Vice City: a 100% CHECKLIST page in the pause menu with every 100% item and its count, unfinished first.
