@@ -25,6 +25,8 @@ static uint32_t GameFrame(void);
 static V3 GameCamera(void);
 static void GameHelp(const wchar_t *s);
 static bool GameBuyKey(void);	// the buy key (TAB) held, the game's window in front
+static void GamePickupGlow(uint32_t id, const V3 &at, uint8_t r, uint8_t g, uint8_t b);	// the game's own glow of a pickup there
+static void GameMesh(void *verts, int n, const uint16_t *idx, int ni);	// world-space Im3D triangles (36-byte RwIm3DVertex), in the render
 static void GameCorona(uint32_t id, uint8_t r, uint8_t g, uint8_t b, const V3 &at, float size, float range);
 static void GameLight(const V3 &at, float radius, float r, float g, float b);
 static void GameParticle(bool smoke, const V3 &at, float rise, float size);
@@ -47,13 +49,13 @@ static const float flareFall = 60.0f, flareFallMs = 6000.0f, flareRunIn = 500.0f
 struct Flare { bool on, zFixed; DodoItem item; uint32_t droppedAt; };
 static struct {
 	bool live;	// reset once (its plane refs -1)
-	bool bought;
+	bool bought, reached;	// reached: the player has had the flights' price once (the shop is open from then on)
 	Flare flares[DODO_FLARES];
 	bool flying; int32_t planeRef; Flare run; V3 from, at; V2 dir; float dropAt; uint32_t start; bool started, dropped;
 	bool armed[2][64], helpShown[64], keyWas;	// per spot: the player's and the avatar's
 	float spotZ[64]; bool spotFound[64];
 	// a guest: the host's
-	bool hostBought, hostFlying; V3 hostAt; V2 hostDir; uint32_t hostAtMs; Flare host[DODO_FLARES]; int32_t guestRef;
+	bool hostBought, hostReached, hostFlying; V3 hostAt; V2 hostDir; uint32_t hostAtMs; Flare host[DODO_FLARES]; int32_t guestRef;
 } dodo;
 static bool dodoShown = true;	// the finders page's row
 static bool dodoOff;	// a hook it needs could not go in: none of it
@@ -70,6 +72,8 @@ DodoReset(void)
 }
 static bool DodoRun(int k) { return k & 1; }
 static bool DodoBought(void) { return GameGuest() ? dodo.hostBought : dodo.bought; }
+static bool DodoReached(void) { return GameGuest() ? dodo.hostReached || dodo.hostBought : dodo.reached || dodo.bought; }
+static bool DodoOpen(int k) { return DodoRun(k) || DodoReached(); }	// the flights' shop: shown greyed and shut until the price was once had
 static bool DodoSpotShown(int k) { return dodoShown && !dodoOff && (DodoRun(k) ? DodoBought() : !DodoBought()); }
 static V3 DodoSpotAt(int k) { return V3{ dodoSpot[k][0], dodoSpot[k][1], dodo.spotFound[k] ? dodo.spotZ[k] : dodoSpot[k][2] }; }
 static float Dist2(const V3 &a, const V3 &b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y); }
@@ -174,7 +178,7 @@ DodoBuyer(int who, int k, const V3 &pos, bool onFoot, bool byGuest)
 	V3 s = DodoSpotAt(k);
 	bool in = onFoot && DodoSpotShown(k) && Dist2(pos, s) < 1.2f * 1.2f && fabsf(pos.z - s.z) < 3.0f;
 	if(!in){ dodo.armed[who][k] = true; return; }
-	if(!dodo.armed[who][k]) return;
+	if(!dodo.armed[who][k] || !DodoOpen(k)) return;
 	if(byGuest){	// the guest's avatar (its keys are not ours): on walking in; again after walking out
 		dodo.armed[who][k] = false;
 		DodoBuy(k, pos, byGuest);
@@ -199,6 +203,82 @@ DrawFlare(int id, const V3 &at, uint32_t age)
 	if(GameFrame() % 4 == (uint32_t)id % 4) GameParticle(true, pos, 0.06f, 0.6f);
 }
 
+// ---- the shop's own pickup: a small plane, drawn the way the game draws its pickups (flat colours, spinning) ----
+struct DodoVert { float x, y, z, nx, ny, nz; uint32_t col; float u, v; };	// RwIm3DVertex
+enum { DODO_MESH_MAX = 7 * 6 * 12 * DODO_SPOTS };
+static DodoVert dodoMesh[DODO_MESH_MAX];
+static uint16_t dodoMeshIdx[DODO_MESH_MAX];
+static int dodoMeshN;
+// a six-faced block from its corners (bottom 0-3 then top 4-7, both counter-clockwise from above), each face lit flat by a sun from up front
+static void
+MeshBlock(const V3 *c, const V3 &at, float cs, float sn, float scale, uint32_t rgb, bool grey)
+{
+	static const int face[6][4] = { {0,3,2,1}, {4,5,6,7}, {0,1,5,4}, {1,2,6,5}, {2,3,7,6}, {3,0,4,7} };
+	V3 w[8];
+	for(int i = 0; i < 8; i++)
+		w[i] = V3{ at.x + (c[i].x * cs - c[i].y * sn) * scale, at.y + (c[i].x * sn + c[i].y * cs) * scale, at.z + c[i].z * scale };
+	for(const int *f : face){
+		if(dodoMeshN + 12 > DODO_MESH_MAX) return;
+		const V3 &a = w[f[0]], &b = w[f[1]], &d = w[f[2]];
+		V3 e1 = { b.x - a.x, b.y - a.y, b.z - a.z }, e2 = { d.x - a.x, d.y - a.y, d.z - a.z };
+		V3 n = { e1.y * e2.z - e1.z * e2.y, e1.z * e2.x - e1.x * e2.z, e1.x * e2.y - e1.y * e2.x };
+		float l = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
+		if(l < 1e-6f) continue;
+		float lit = (n.x * 0.35f + n.y * 0.25f + n.z * 0.9f) / l;	// a fixed light: the faces read apart as it spins
+		lit = 0.55f + 0.45f * (lit > 0 ? lit : -lit * 0.3f);
+		int r = rgb >> 16 & 255, g = rgb >> 8 & 255, bl = rgb & 255;
+		if(grey){ int y = (r * 3 + g * 6 + bl) / 10; r = g = bl = y / 2 + 30; }
+		uint32_t col = 0xFF000000u | (uint32_t)(r * lit) << 16 | (uint32_t)(g * lit) << 8 | (uint32_t)(bl * lit);
+		static const int tri[12] = { 0,1,2, 0,2,3, 0,2,1, 0,3,2 };	// both sides: whichever way the game culls
+		for(int t : tri){
+			const V3 &p = w[f[t]];
+			dodoMeshIdx[dodoMeshN] = (uint16_t)dodoMeshN;
+			dodoMesh[dodoMeshN++] = DodoVert{ p.x, p.y, p.z, n.x / l, n.y / l, n.z / l, col, 0, 0 };
+		}
+	}
+}
+// a block from x0..x1 with its cross-sections (half width, bottom, top) at both ends
+static void
+MeshPart(float x0, float hw0, float b0, float t0, float x1, float hw1, float b1, float t1,
+	const V3 &at, float cs, float sn, float scale, uint32_t rgb, bool grey)
+{
+	V3 c[8] = { {x0,-hw0,b0}, {x1,-hw1,b1}, {x1,hw1,b1}, {x0,hw0,b0}, {x0,-hw0,t0}, {x1,-hw1,t1}, {x1,hw1,t1}, {x0,hw0,t0} };
+	MeshBlock(c, at, cs, sn, scale, rgb, grey);
+}
+// one plane: nose, cabin and tail boom in the body colour, a high wing and tailplane, a fin, propeller and wheels in the trim
+static void
+DodoModel(const V3 &at, float cs, float sn, uint32_t body, bool grey)
+{
+	uint32_t wing = dodoModelCol[1], trim = dodoModelCol[2];
+	MeshPart(0.12f, 0.10f, -0.10f, 0.11f, 0.48f, 0.06f, -0.06f, 0.06f, at, cs, sn, DODO_MODEL_SCALE, body, grey);	// cabin to nose
+	MeshPart(-0.55f, 0.03f, 0.00f, 0.06f, 0.12f, 0.10f, -0.10f, 0.11f, at, cs, sn, DODO_MODEL_SCALE, body, grey);	// tail boom
+	MeshPart(-0.04f, 0.62f, 0.11f, 0.14f, 0.18f, 0.62f, 0.11f, 0.15f, at, cs, sn, DODO_MODEL_SCALE, wing, grey);	// the high wing
+	MeshPart(-0.55f, 0.24f, 0.03f, 0.05f, -0.40f, 0.24f, 0.03f, 0.05f, at, cs, sn, DODO_MODEL_SCALE, wing, grey);	// tailplane
+	MeshPart(-0.56f, 0.015f, 0.06f, 0.32f, -0.38f, 0.015f, 0.06f, 0.06f, at, cs, sn, DODO_MODEL_SCALE, trim, grey);	// fin
+	MeshPart(0.48f, 0.02f, -0.22f, 0.22f, 0.51f, 0.02f, -0.22f, 0.22f, at, cs, sn, DODO_MODEL_SCALE, trim, grey);	// propeller
+	MeshPart(0.06f, 0.20f, -0.24f, -0.10f, 0.12f, 0.20f, -0.24f, -0.10f, at, cs, sn, DODO_MODEL_SCALE, trim, grey);	// wheels
+}
+static bool dodoTestModel;	// the test build's P100_DODO=2: one more, beside a regular pickup
+static V3 dodoTestModelAt;
+// in the render, with the world's other effects: each shop spot in sight, spinning as a pickup
+static void
+DodoModels(void)
+{
+	V3 me; bool f;
+	if(!dodo.live || !dodoShown || dodoOff || !GamePlayer(&me, &f)) return;
+	V3 cam = GameCamera();
+	float ang = (GameMs() & 0x7FF) * 6.2831853f / 0x800, cs = cosf(ang), sn = sinf(ang);
+	dodoMeshN = 0;
+	for(int k = 0; k < DODO_SPOTS; k++){
+		if(!DodoSpotShown(k)) continue;
+		V3 s = DodoSpotAt(k);
+		if(Dist2(cam, s) > 100.0f * 100.0f) continue;
+		DodoModel(V3{ s.x, s.y, s.z + DODO_MODEL_Z }, cs, sn, DodoRun(k) ? dodoModelCol[3] : dodoModelCol[0], !DodoOpen(k));
+	}
+	if(dodoTestModel) DodoModel(dodoTestModelAt, cs, sn, dodoModelCol[0], false);
+	if(dodoMeshN) GameMesh(dodoMesh, dodoMeshN, dodoMeshIdx, dodoMeshN);
+}
+
 // every frame, before the world is drawn: the spots, the buying, the flares, the plane
 static void
 DodoFrame(void)
@@ -207,6 +287,10 @@ DodoFrame(void)
 	uint32_t now = GameMs();
 	V3 me = {}; bool onFoot = false;
 	bool have = GamePlayer(&me, &onFoot), guest = GameGuest();
+	if(!guest && !dodo.reached && GameMoney() >= DODO_PRICE){
+		dodo.reached = true;
+		Log("dodo: the player has $1,000,000: the flights' shop opens");
+	}
 	for(int k = 0; k < DODO_SPOTS; k++){
 		if(!have || !DodoSpotShown(k)) continue;
 		V3 s = DodoSpotAt(k);
@@ -216,15 +300,13 @@ DodoFrame(void)
 			float z = GameGroundZ(s.x, s.y, dodoSpot[k][2] + 3.0f, &found);
 			if(found){ dodo.spotZ[k] = z; dodo.spotFound[k] = true; }
 		}
-		if(d2 < 100.0f * 100.0f){	// the spot glows: the flights yellow, the run orange
-			float glow = 0.3f * (sinf((now & 0x7FF) * 6.2831853f / 0x800) + 1.0f);
-			float g = DodoRun(k) ? 110.0f : 220.0f;
-			V3 c = { s.x, s.y, s.z + 1.0f };
-			GameLight(c, 3.0f, glow, g / 255.0f * glow, 30.0f / 255.0f * glow);
-			GameCorona(0xD0D0E000u + k, (uint8_t)(255 * glow), (uint8_t)(g * glow), (uint8_t)(30 * glow), c, 0.9f, 65.0f);
-		}
+		if(d2 < 100.0f * 100.0f && DodoOpen(k))	// an open shop glows as the game's pickups do: the flights yellow, the run orange
+			GamePickupGlow(0xD0D0E000u + k, V3{ s.x, s.y, s.z + DODO_MODEL_Z }, 255, DodoRun(k) ? 110 : 220, 30);
 		bool close = onFoot && d2 < 5.0f * 5.0f;	// what it sells, told once as the player walks up
-		if(close && !dodo.helpShown[k]){
+		if(close && !dodo.helpShown[k] && !DodoOpen(k)){
+			DodoHelp("Dodo flights: come back with $1,000,000.");
+			dodo.helpShown[k] = true;
+		}else if(close && !dodo.helpShown[k]){
 			char t[200], p[16];
 			Price(FLARE_PRICE, p, sizeof(p));
 			snprintf(t, sizeof(t), "Flare run: %s. A plane flies over you and drops a flare on the nearest hidden package, stunt jump or rampage still to do. %s to buy one.", p, guest ? "Walk into it" : "Stand in it and press TAB");
@@ -378,7 +460,7 @@ DodoRadar(float unit)
 	int level = GameLevel(me);
 	for(int k = 0; k < DODO_SPOTS; k++){
 		V3 at = DodoSpotAt(k);
-		if(DodoSpotShown(k) && GameLevel(at) == level) PlaneIcon(at, V2{ 0, 0 }, 255, DodoRun(k) ? 110 : 220, 30, unit);	// the shops of the player's own island
+		if(DodoSpotShown(k) && DodoOpen(k) && GameLevel(at) == level) PlaneIcon(at, V2{ 0, 0 }, 255, DodoRun(k) ? 110 : 220, 30, unit);	// the shops of the player's own island
 	}
 	bool guest = GameGuest();
 	for(const Flare &fl : guest ? dodo.host : dodo.flares) if(fl.on) FlareMark(fl.item.at, unit);
@@ -391,7 +473,7 @@ DodoPrices(float size)
 	if(dodoOff || !GamePlayer(&me, &f)) return;
 	bool flying = GameGuest() ? dodo.hostFlying : dodo.flying;
 	for(int k = 0; k < DODO_SPOTS; k++){
-		if(!DodoSpotShown(k) || !dodo.spotFound[k]) continue;
+		if(!DodoSpotShown(k) || !DodoOpen(k) || !dodo.spotFound[k]) continue;
 		V3 s = DodoSpotAt(k);
 		if(Dist2(me, s) > 30.0f * 30.0f) continue;
 		V2 at;
@@ -411,7 +493,7 @@ DodoSaved(const char *save)
 	snprintf(path, sizeof(path), "%s.completionist", save);
 	FILE *f = fopen(path, "w");
 	if(!f){ Log("dodo: could not write %s", path); return; }
-	fprintf(f, "dodo %d\n", (int)dodo.bought);
+	fprintf(f, "dodo %d\nreached %d\n", (int)dodo.bought, (int)dodo.reached);
 	for(const Flare &fl : dodo.flares)
 		if(fl.on) fprintf(f, "flare %d %d %.2f %.2f %.2f %d\n", fl.item.kind, fl.item.index, fl.item.at.x, fl.item.at.y, fl.item.at.z, (int)fl.zFixed);
 	fclose(f);
@@ -431,6 +513,7 @@ DodoLoaded(const char *save)
 		int b, kind, index, fixed;
 		float x, y, z;
 		if(sscanf(line, "dodo %d", &b) == 1) dodo.bought = b != 0;
+		else if(sscanf(line, "reached %d", &b) == 1) dodo.reached = b != 0;
 		else if(n < DODO_FLARES && sscanf(line, "flare %d %d %f %f %f %d", &kind, &index, &x, &y, &z, &fixed) == 6){
 			Flare &fl = dodo.flares[n++];
 			fl.on = true;
@@ -453,7 +536,7 @@ static void
 DodoFill(uint8_t *o)
 {
 	static int next;
-	o[0] = (dodo.bought ? 1 : 0) | (dodo.flying && dodo.started ? 2 : 0);
+	o[0] = (dodo.bought ? 1 : 0) | (dodo.flying && dodo.started ? 2 : 0) | (dodo.reached ? 4 : 0);
 	int16_t p[3] = { (int16_t)dodo.at.x, (int16_t)dodo.at.y, (int16_t)dodo.at.z };
 	memcpy(o + 1, p, 6);
 	o[7] = (uint8_t)(int)(atan2f(dodo.dir.y, dodo.dir.x) * 128.0f / 3.14159265f);
@@ -477,6 +560,7 @@ DodoApply(const uint8_t *o)
 	if(bought != dodo.hostBought) Log("dodo: from the host: flights %s", bought ? "bought" : "not bought");
 	dodo.hostBought = bought;
 	dodo.hostFlying = (o[0] & 2) != 0;
+	dodo.hostReached = (o[0] & 4) != 0;
 	int16_t p[3];
 	memcpy(p, o + 1, 6);
 	dodo.hostAt = V3{ (float)p[0], (float)p[1], (float)p[2] };
@@ -498,4 +582,4 @@ DodoApply(const uint8_t *o)
 		}
 	}
 }
-static void DodoHostLost(void) { dodo.hostBought = dodo.hostFlying = false; for(Flare &f : dodo.host) f.on = false; }
+static void DodoHostLost(void) { dodo.hostBought = dodo.hostReached = dodo.hostFlying = false; for(Flare &f : dodo.host) f.on = false; }

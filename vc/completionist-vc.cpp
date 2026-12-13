@@ -110,6 +110,9 @@ OwnRow(int row, int *done, int *total, const char **where)
 struct V2 { float x, y; };
 static const float dodoSpot[][3] = { { 240.0f, -1272.0f, 11.0f }, { 240.0f, -1281.0f, 11.0f } };
 static const int32_t FLARE_PRICE = 50000;
+static const uint32_t dodoModelCol[4] = { 0xF6F2EA, 0x28C0C8, 0xE84890, 0xF8A040 };	// Vice City's pickup colours: flights body, wing, trim, flare-run body
+#define DODO_MODEL_Z 0.7f
+#define DODO_MODEL_SCALE 0.9f
 #define DODO_SLOTS 1	// one flare slot a block: the checklist's rows leave room for one in COOP_PLUGIN_BLOCK_MAX
 #include "../src/dodo.h"
 
@@ -383,10 +386,10 @@ RadarHook(void)
 			had[k] = any;
 			if(any) DrawArea(at, finderColor[k]);
 		}
-		if(dodoShown) DodoRadar(9.0f * SCREEN_H / 448.0f);	// the shops, flares and plane over the circles
 		DodoPrices(0.5f);
 	}
 	((void(__cdecl*)(void))prevBlips)();
+	if(ped && !CUTSCENE_RUNNING && dodoShown) DodoRadar(9.0f * SCREEN_H / 448.0f);	// the shops, flares and plane over the blips: the shop beside the hotel is not hidden under its icon
 }
 static void
 TestTeleport(void)
@@ -910,7 +913,7 @@ static bool GameGuest(void) { return AsGuest(); }
 static int32_t &GameMoney(void) { return MONEY; }
 static uint32_t GameMs(void) { return GAME_MS; }
 static uint32_t GameFrame(void) { return FRAME_COUNT; }
-static V3 GameCamera(void) { float *p = (float*)(0x7E4688 + 0x34); return V3{ p[0], p[1], p[2] }; }	// TheCamera's matrix: its position
+static V3 GameCamera(void) { float *p = (float*)(0x7E4688 + 0x30); return V3{ p[0], p[1], p[2] }; }	// TheCamera's matrix: its position (VC: the matrix right after the vtable)
 static void GameHelp(const wchar_t *s) { SetHelpMessage(s, false, false); }
 static bool testBuyKey;	// P100_DODO: the test's TAB press
 static bool
@@ -928,6 +931,29 @@ GameCorona(uint32_t id, uint8_t r, uint8_t g, uint8_t b, const V3 &at, float siz
 	RegisterCorona(id, r, g, b, 255, at, size, range, 0, 0, 0, 1, 0, 0.0f, false, 1.5f);
 }
 static void GameLight(const V3 &at, float radius, float r, float g, float b) { AddLight(0, at, V3{ 0, 0, 0 }, radius, r, g, b, 0, false); }
+static void
+GamePickupGlow(uint32_t id, const V3 &at, uint8_t r, uint8_t g, uint8_t b)	// as CPickups::DoPickUpEffects' inner glow (the save and property pickups'): a star corona and light
+{
+	AddLight(0, at, V3{ 0, 0, 0 }, 3.5f, r / 512.0f, g / 512.0f, b / 512.0f, 0, true);
+	RegisterCorona(id, r / 2, g / 2, b / 2, 255, at, 1.2f, 50.0f, 0, 0, 1, 0, 1, 0.0f, false, 1.5f);	// TYPE_STAR, reflection, streak
+}
+static int (__cdecl *const RenderStateSet)(int, uintptr_t) = (int(__cdecl*)(int, uintptr_t))0x649BA0;	// RwRenderStateSet
+enum { RS_TEXTURERASTER = 1, RS_ZTEST = 6, RS_ZWRITE = 8, RS_VERTEXALPHA = 12 };
+static void *(__cdecl *const Im3DTransform)(void*, int, void*, uint32_t) = (void*(__cdecl*)(void*, int, void*, uint32_t))0x65AE90;	// RwIm3DTransform
+static void *(__cdecl *const Im3DRenderIndexed)(int, const uint16_t*, int) = (void*(__cdecl*)(int, const uint16_t*, int))0x65AF90;	// RwIm3DRenderIndexedPrimitive
+static int (__cdecl *const Im3DEnd)(void) = (int(__cdecl*)(void))0x65AF60;	// RwIm3DEnd
+static void
+GameMesh(void *verts, int n, const uint16_t *idx, int ni)
+{
+	RenderStateSet(RS_TEXTURERASTER, 0);
+	RenderStateSet(RS_ZTEST, 1);
+	RenderStateSet(RS_ZWRITE, 1);
+	RenderStateSet(RS_VERTEXALPHA, 0);
+	if(Im3DTransform(verts, n, nullptr, 0)){
+		Im3DRenderIndexed(3, idx, ni);	// rwPRIMTYPETRILIST
+		Im3DEnd();
+	}
+}
 static void
 GameParticle(bool smoke, const V3 &at, float rise, float size)
 {
@@ -1054,6 +1080,45 @@ TestDodo(void)
 		float z = FindGroundZ(dodoSpot[k][0] + dx, dodoSpot[k][1], dodoSpot[k][2] + 3.0f, &found);
 		put(dodoSpot[k][0] + dx, dodoSpot[k][1], (found ? z : dodoSpot[k][2]) + 1.0f, 1.5708f);	// facing -x: the spot ahead
 	};
+	if(testDodo == 2){	// the shop's model: shut (no money), open ($2,000,000), then one beside a hidden package
+		if(stage == 0){ MONEY = 0; stage = 10; at = now; }
+		static float fx, fy;	// the camera's way, flat: a teleport keeps it, so the player goes behind what is to be seen
+		auto behind = [&](float tx, float ty, float tz, float back){
+			bool found = false;
+			float x = tx - fx * back, y = ty - fy * back;
+			float z = FindGroundZ(x, y, tz + 3.0f, &found);
+			put(x, y, (found ? z : tz) + 1.0f, atan2f(-fx, fy));
+		};
+		{	// every frame: the player turns the camera his way, so it settles behind him
+			float *f = (float*)(0x7E4688 + 0x188 + *(uint8_t*)(0x7E4688 + 0x76) * 0x1CC + 0x168);	// TheCamera.Cams[ActiveCam].Front
+			float l = sqrtf(f[0] * f[0] + f[1] * f[1]);
+			if(l > 0.01f){ fx = f[0] / l; fy = f[1] / l; }else if(fx == 0 && fy == 0) fy = 1.0f;
+		}
+		if(stage >= 10 && stage <= 12) behind(dodoSpot[0][0], dodoSpot[0][1], dodoSpot[0][2], 4.5f);
+		if(stage == 10 && now - at > 5000){ Log("test: model: shut, player %.1f %.1f %.1f spot %.1f %.1f %.1f f %.2f %.2f", pos[0], pos[1], pos[2], dodoSpot[0][0], dodoSpot[0][1], dodoSpot[0][2], fx, fy); stage = 11; at = now; }
+		else if(stage == 11 && now - at > 2500){ MONEY = 2000000; stage = 12; at = now; }
+		else if(stage == 12 && now - at > 4000){ Log("test: model: open"); stage = 13; at = now; }
+		else if(stage == 13 && now - at > 2500){
+			static int pick = -1;	// a package on open, level ground: nothing between the camera and it
+			for(int i = 0; i < NUM_PICKUPS && pick < 0; i++){
+				const Pickup &p = pickups[i];
+				if(p.removed || p.type != PICKUP_COLLECTABLE1) continue;
+				bool f1 = false, f2 = false;
+				float g1 = FindGroundZ(p.pos[0], p.pos[1], p.pos[2] + 3.0f, &f1);
+				float g2 = FindGroundZ(p.pos[0] - fx * 4.0f, p.pos[1] - fy * 4.0f, p.pos[2] + 3.0f, &f2);
+				float g3 = FindGroundZ(p.pos[0] - fx * 8.0f, p.pos[1] - fy * 8.0f, p.pos[2] + 3.0f, &f2);
+				if(f1 && f2 && fabsf(g1 - p.pos[2]) < 1.5f && fabsf(g2 - g1) < 1.0f && fabsf(g3 - g1) < 1.5f) pick = i;
+			}
+			if(pick >= 0){
+				const Pickup &p = pickups[pick];
+				behind(p.pos[0], p.pos[1], p.pos[2], 4.0f);
+				dodoTestModelAt = V3{ p.pos[0] - fx * 1.5f + fy * 0.8f, p.pos[1] - fy * 1.5f - fx * 0.8f, p.pos[2] };	// in front of it, a little right
+				dodoTestModel = true;
+				if(now - at > 7000){ Log("test: model: by the package at %.0f %.0f %.0f", p.pos[0], p.pos[1], p.pos[2]); stage = 14; at = now; }
+			}
+		}else if(stage == 14 && now - at > 3000){ Log("test: dodo: done"); testDodo = 0; }
+		return;
+	}
 	if(stage == 0){ MONEY = 2000000; Log("test: dodo: money $2,000,000"); stage = 1; at = now; }
 	if(stage == 1){ spot(0, 4.0f); if(now - at > 2000){ stage = 2; at = now; } }
 	else if(stage == 2){ spot(0, 0.0f); testBuyKey = now - at > 600 && now - at < 900; if(now - at > 1500){ stage = 3; at = now; } }
@@ -1084,6 +1149,14 @@ TestDodo(void)
 	}
 }
 
+static uintptr_t prevFx;
+static const uintptr_t SITE_FX = 0x57479D;	// CSpecialFX::Render's call of CBrightLights::Render: the world drawn, its effects next
+static void __cdecl
+FxHook(void)
+{
+	if(!CUTSCENE_RUNNING) DodoModels();
+	((void(__cdecl*)(void))prevFx)();
+}
 static uintptr_t prevPickups, prevSave, prevLoad, prevReInit;
 static const uintptr_t SITE_PICKUPS = 0x4A45DC, SITE_SAVE = 0x61D8FD, SITE_LOAD = 0x4A470F, SITE_REINIT = 0x4A46F1;
 // CGame::Process's call of CPickups::Update: the Dodo's frame after the pickups'
@@ -1159,8 +1232,10 @@ Init(void)
 	}
 	if(GetEnvironmentVariableA("P100_FAKE", env, sizeof(env)) && atoi(env) > 0) testFake = true;
 	if(GetEnvironmentVariableA("P100_TP", env, sizeof(env)) && atoi(env) > 0) testTp = atoi(env);
-	if(GetEnvironmentVariableA("P100_DODO", env, sizeof(env)) && atoi(env) > 0) testDodo = 1;
+	if(GetEnvironmentVariableA("P100_DODO", env, sizeof(env)) && atoi(env) > 0) testDodo = atoi(env);
 #endif
+	prevFx = patch::Call(SITE_FX, (void*)FxHook);
+	if(!prevFx) Log("the effects' call at 0x%X is not a call: another mod changed it, no Dodo shop models", (unsigned)SITE_FX);
 	prevBlips = patch::Call(SITE_BLIPS, (void*)RadarHook);
 	if(!prevBlips) Log("the radar's blip call at 0x%X is not a call: another mod changed it, no radar finders", (unsigned)SITE_BLIPS);
 	prevPickups = patch::Call(SITE_PICKUPS, (void*)PickupsHook);
