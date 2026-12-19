@@ -3,6 +3,11 @@
 Player-facing changes, newest first. Every change a player would notice gets a line under Unreleased in the commit that
 makes it; a release renames that heading to `## X.Y.Z (date)` (and VERSION names the next one).
 
+## 1.1.1 (2026-12-20)
+
+- Dodo shops: the price over a shop no longer shows through walls, fences or other objects (before, only buildings hid
+  it), and its distance fade counts height too, so it no longer shows from a roof or bridge high above the shop.
+
 ## 1.1.0 (2026-12-14)
 
 - Dodo flare runs (III and Vice City): buy the Dodo flights once per save, then flare runs that drop a burning flare on

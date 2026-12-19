@@ -40,7 +40,7 @@ static int GameItems(DodoItem *out, int cap);	// what is still to do
 static bool GameItemDone(const DodoItem &f);
 static V2 GameRadar(float x, float y);	// a world point on the radar, on screen (held inside its rim)
 static void GameQuad(const V2 &a, const V2 &b, const V2 &c, const V2 &d, const CRGBA &col);
-static void GamePickupText(const V3 &at, const char *s, uint8_t r, uint8_t g, uint8_t b);	// a text over a pickup at at, as the game draws its own pickups' texts (their range, fade, size and font), not through a building
+static void GamePickupText(const V3 &at, const char *s, uint8_t r, uint8_t g, uint8_t b);	// a text over a pickup at at, as the game draws its own pickups' texts (their range, fade, size and font), not through walls or objects
 static const int32_t DODO_PRICE = 1000000;
 
 // ---- the state ----

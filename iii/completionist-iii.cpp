@@ -37,6 +37,8 @@ static void (*const SetJustifyOff)(void) = (void(*)(void))0x501C80;
 static void (*const SetRightJustifyOn)(void) = (void(*)(void))0x501D50;
 static void (*const SetRightJustifyOff)(void) = (void(*)(void))0x501D70;
 static void (*const SetRightJustifyWrap)(float) = (void(*)(float))0x501DC0;
+static void (*const SetBackGroundOnlyTextOff)(void) = (void(*)(void))0x501D40;
+static void (*const SetAlphaFade)(float) = (void(*)(float))0x501DD0;
 static void (*const SetDropColor)(CRGBA*) = (void(*)(CRGBA*))0x501DE0;
 static void (*const SetDropShadowPosition)(short) = (void(*)(short))0x501E70;
 static void (*const AsciiToUnicode)(const char*, wchar_t*) = (void(*)(const char*, wchar_t*))0x5009C0;
@@ -1031,20 +1033,27 @@ GameQuad(const V2 &a, const V2 &b, const V2 &c, const V2 &d, const CRGBA &col)	/
 }
 static bool (__cdecl *const LineClear)(const V3&, const V3&, bool, bool, bool, bool, bool, bool, bool) =
 	(bool(__cdecl*)(const V3&, const V3&, bool, bool, bool, bool, bool, bool, bool))0x4AEAA0;	// CWorld::GetIsLineOfSightClear
-// as CPickups::DoPickUpEffects and RenderPickUpText draw a pickup's price: 0.7 m over it, within 12 m of the camera (flat), half
-// opaque near and fading out to that, sized by its distance (at most 1), the bank font, no shadow; and not through a building
-// (the game draws no pickup behind one, so neither its text)
+// as CPickups::DoPickUpEffects and RenderPickUpText draw a pickup's price: 0.7 m over it, within 12 m of the camera (3D), half
+// opaque near and fading out to that, sized by its distance (at most 1), the bank font, no shadow; and not through a building,
+// object or dummy (the game draws no pickup behind one, so neither its text)
 static void
 GamePickupText(const V3 &pos, const char *s, uint8_t r, uint8_t g, uint8_t b)
 {
 	const float maxDist = 12.0f;
 	V3 cam = GameCamera(), at = { pos.x, pos.y, pos.z + 0.7f }, sc;
-	float dist = sqrtf((at.x - cam.x) * (at.x - cam.x) + (at.y - cam.y) * (at.y - cam.y)), w, h;
+	float dx = at.x - cam.x, dy = at.y - cam.y, dz = at.z - cam.z;
+	float dist = sqrtf(dx * dx + dy * dy + dz * dz), w, h;
 	if(dist >= maxDist || !CalcScreenCoors(at, &sc, &w, &h, true)) return;
-	if(!LineClear(cam, at, true, false, false, false, false, true, false)) return;	// buildings only, see-through ones ignored
+	// buildings, objects and dummies, see-through ones ignored; peds and vehicles ignored so the player/car never blocks it
+	if(!LineClear(cam, pos, true, false, false, true, true, true, false) ||
+	   !LineClear(cam, at, true, false, false, true, true, true, false)) return;
+	uint8_t alpha = (uint8_t)((1.0f - dist / maxDist) * 128.0f);
+	if(!alpha) return;
 	float sx = w / 100.0f, sy = h / 100.0f;
-	CRGBA col = { r, g, b, (uint8_t)((1.0f - dist / maxDist) * 128.0f) };
+	CRGBA col = { r, g, b, alpha };
 	FontSetup();
+	SetBackGroundOnlyTextOff();
+	SetAlphaFade(255.0f);
 	SetDropShadowPosition(0);
 	SetFontStyle(0);	// FONT_BANK
 	SetCentreOn();
