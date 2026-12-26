@@ -520,9 +520,9 @@ InsertPage(void)
 	p.prev = PAGE_PAUSE;
 	p.parent = (int8_t)at;
 	p.row[0] = MakeRow(ACT_CHANGE, "P100_V0", SUB, 45, 104, ROW_LEFT);
-	p.row[1] = MakeRow(ACT_CHANGE, "P100_V1", SUB, 325, 104, ROW_LEFT);
+	p.row[1] = MakeRow(ACT_CHANGE, "P100_V1", SUB, 335, 104, ROW_LEFT);
 	p.row[2] = MakeRow(ACT_CHANGE, "P100_V2", SUB, 45, 126, ROW_LEFT);
-	p.row[3] = MakeRow(ACT_CHANGE, "P100_FN", SUB, 325, 126, ROW_LEFT);
+	p.row[3] = MakeRow(ACT_CHANGE, "P100_FN", SUB, 335, 126, ROW_LEFT);
 	p.row[4] = MakeRow(ACT_BACK, "FEDS_TB", 0, 320, 390, ROW_CENTRE);
 	memset(&menuPages[SUB], 0, sizeof(MenuPage));
 	strncpy(menuPages[SUB].name, "P100_VP", 8);
@@ -552,7 +552,7 @@ SwitchHook(void *m, void*, int page)
 	}
 	((void(__thiscall*)(void*, int))prevSwitch)(m, page);
 }
-static const char *const listNames[LISTS_N] = { "IMPORTS", "RACES", "PROPERTIES", "RADAR FINDERS" };
+static const char *const listNames[LISTS_N] = { "IMPORTS", "RACES", "HOUSES", "RADAR FINDERS" };
 static const int listTotal[3] = { IMPORTS_N, RACES_N, PROPERTIES_N };
 static const char *__fastcall
 TextGetHook(void *text, void*, const char *key)
@@ -614,7 +614,7 @@ Panel(void)	// a dark backing for our lists
 {
 	float sx = SCREEN_W / 640.0f, sy = SCREEN_H / 448.0f;
 	CRGBA dark = { 8, 8, 12, 215 };
-	Draw2DPolygon(26*sx, 66*sy, 614*sx, 66*sy, 26*sx, 426*sy, 614*sx, 426*sy, &dark);
+	Draw2DPolygon(26*sx, 72*sy, 614*sx, 72*sy, 26*sx, 426*sy, 614*sx, 426*sy, &dark);
 }
 // the list, two columns, unfinished rows first
 static void
