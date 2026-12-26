@@ -1,11 +1,11 @@
-# Builds completionist-iii.asi and completionist-vc.asi and their zips on every commit that touches the plugin's code.
+# Builds completionist-iii.asi, completionist-vc.asi and completionist-sa.asi and their zips on every commit that touches the plugin's code.
 # Version: VERSION (semver, checked); the artifact is named <VERSION>+g<commit>, semver build metadata.
 # A push to main also releases: v<VERSION> when CHANGELOG.md has its heading and nothing under Unreleased (once per version),
 # else the prerelease v<VERSION>-dev.<run> (only the newest kept). VERSION is the version being worked on: bump it after a release.
 name: build
 on:
   push:
-    paths: &code [iii/**, vc/**, src/**, include/**, tools/build.sh, tools/package.sh, VERSION, CHANGELOG.md, README.md, .github/workflows/build.yml]
+    paths: &code [iii/**, vc/**, sa/**, src/**, include/**, tools/build.sh, tools/package.sh, VERSION, CHANGELOG.md, README.md, .github/workflows/build.yml]
   pull_request:
     paths: *code
   workflow_dispatch:
@@ -57,9 +57,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v=$(tr -d ' \r\n' < VERSION)
-          cp build/completionist-iii.asi build/completionist-vc.asi .
-          ( cd dist && sha256sum *.zip ) > SHA256SUMS; sha256sum completionist-iii.asi completionist-vc.asi >> SHA256SUMS
-          files="dist/*.zip completionist-iii.asi completionist-vc.asi SHA256SUMS"
+          cp build/completionist-iii.asi build/completionist-vc.asi build/completionist-sa.asi .
+          ( cd dist && sha256sum *.zip ) > SHA256SUMS; sha256sum completionist-iii.asi completionist-vc.asi completionist-sa.asi >> SHA256SUMS
+          files="dist/*.zip completionist-iii.asi completionist-vc.asi completionist-sa.asi SHA256SUMS"
           released=$(gh release view "v$v" --json tagName --jq .tagName 2>/dev/null || true)
           if ! ls dist/*-draft.zip >/dev/null 2>&1; then
             [ -z "$released" ] || { echo "v$v is already released"; exit 0; }

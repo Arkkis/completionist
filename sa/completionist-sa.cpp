@@ -562,7 +562,7 @@ TextGetHook(void *text, void*, const char *key)
 		int i = key[5] && key[6] ? key[6] - '0' : 0;
 		if(!strncmp(key + 5, "RW", 2) || !strncmp(key + 5, "PG", 2)) return "100% Checklist";
 		if(!strncmp(key + 5, "FN", 2)) return "RADAR FINDERS";
-		if(!strncmp(key + 5, "VP", 2)) return subList == LIST_FINDERS ? "Radar finders" : subList == LIST_RACES ? "Races" : subList == LIST_PROPERTIES ? "Properties" : "Imports";
+		if(!strncmp(key + 5, "VP", 2)) return subList == LIST_FINDERS ? "Radar finders" : subList == LIST_RACES ? "Races" : subList == LIST_PROPERTIES ? "Houses" : "Imports";
 		if(key[5] == 'F' && i >= 0 && i < FINDERS_N){
 			snprintf(buf, sizeof(buf), "%s: %s", finderNames[i], finderOn[i] ? "ON" : "OFF");
 			return buf;
@@ -691,7 +691,7 @@ DrawSubPage(void)
 
 // ---- test switches (TESTHOOKS builds only set them) ----
 static int testOpen, testSub = -1;	// P100_SHOW=N: the pause menu opens after N s, our page 5 s later; P100_SUB=N its row N
-static bool testAlone, testFake, testFind;
+static bool testAlone, testFake, testFind, testLoad;
 static DWORD WINAPI
 TestPause(LPVOID)
 {
@@ -723,6 +723,12 @@ TestMenu(void *m)
 		((void(__thiscall*)(void*))0x573330)(m);	// CMenuManager::DoSettingsBeforeStartingAGame
 		VAR(uint8_t, MENU + 0x32) = 1;	// m_bDontDrawFrontEnd
 		Log("test: new game started from the main menu");
+	}
+	if(testLoad && MENU_SCREEN == PAGE_PAUSE){	// slot 8 through the menu's own loading page
+		testLoad = false;
+		VAR(uint8_t, MENU + 0x15F) = 7;	// m_SelectedSlot
+		MENU_SCREEN = 13;	// SCREEN_LOAD_FIRST_SAVE
+		Log("test: loading slot 8");
 	}
 	if(testFake && MENU_SCREEN == PAGE_PAUSE){
 		testFake = false;
@@ -949,7 +955,7 @@ GamePickupText(const V3 &pos, const char *s, uint8_t r, uint8_t g, uint8_t b)
 	SetOrientation(ALIGN_LEFT);
 }
 
-static int testDodo;	// P100_DODO=1: money, the player into the flights' spot, then the flare run's, then by the flare
+static int testDodo;	// P100_DODO=1: money, the player into the flights' spot, then the flare run's, then by the flare; 2: then a save in slot 8 and its load
 static void
 TestDodo(void)
 {
@@ -999,7 +1005,14 @@ TestDodo(void)
 			next = true;
 		}
 		break;
-	case 8: if(!dodo.flying){ Log("test: dodo: done"); testDodo = 0; } break;
+	case 8:
+		if(!dodo.flying){
+			Log("test: dodo: done");
+			if(testDodo == 2) Log("test: saved in slot 8: %s", ((uint32_t(__thiscall*)(void*, int))0x619060)((void*)0xC17034, 7) == 0 ? "ok" : "failed");	// C_PcSave::SaveSlot
+			if(testDodo == 2){ testLoad = true; VAR(uint8_t, MENU + 0x33) = 1; }	// m_bActivateMenuNextFrame
+			testDodo = 0;
+		}
+		break;
 	}
 	if(next){ stage++; at = now; testBuyKey = false; }
 }

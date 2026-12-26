@@ -1,5 +1,5 @@
 #!/bin/sh
-# dist/completionist-iii-<version>.zip and dist/completionist-vc-<version>.zip from build/ (run tools/build.sh first):
+# dist/completionist-{iii,vc,sa}-<version>.zip from build/ (run tools/build.sh first):
 # the plugin, README.md and CHANGELOG.md. PACKAGE_DRAFT=1 names them -draft unless CHANGELOG.md has a heading for
 # VERSION and nothing under Unreleased (a release).
 set -e
@@ -12,7 +12,7 @@ if [ -n "$PACKAGE_DRAFT" ]; then
 	fi
 fi
 rm -rf dist && mkdir -p dist
-for g in iii vc; do
+for g in iii vc sa; do
 	d=dist/completionist-$g-$v$suffix
 	mkdir -p $d
 	cp build/completionist-$g.asi README.md CHANGELOG.md $d/

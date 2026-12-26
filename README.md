@@ -4,10 +4,10 @@ An ASI plugin that shows what is left for 100% completion, for:
 
 - GTA III (1.0 exe): done
 - GTA Vice City (1.0 exe): done
-- GTA San Andreas: to do
+- GTA San Andreas (1.0 US exe): done
 
 It runs on the original game executables through an ASI loader (Ultimate ASI Loader), works in plain singleplayer,
-and runs beside the co-op ASI mods (`gta3-coop-asi`, `gtavc-coop-asi`) and other mods.
+and runs beside the co-op ASI mods (`gta3-coop-asi`, `gtavc-coop-asi`, `gtasa-coop-asi`) and other mods.
 
 Download: the [releases](../../releases) page has a zip per game (the plugin, this README and the changelog). Put the
 `.asi` beside the game's exe or in its `scripts` folder, with an ASI loader such as Ultimate ASI Loader.
@@ -59,6 +59,33 @@ Install: copy `completionist-vc.asi` into the game folder (beside `gta-vc.exe`, 
 The page is the exe's unused page 24, the vehicle lists page 23 (both PS2 save pages); the co-op extra is the same as in III (the guest shows "THE HOST'S GAME"; while
 linked the co-op plugin keeps the world running behind the menu, so the game shows through).
 
+## GTA San Andreas
+
+The same page in the San Andreas pause menu: a **100% CHECKLIST** row under STATS, beside the co-op plugin's CO-OP row.
+It holds the 187 points the game's own percentage is made of: story missions, gang tags, snapshots, horseshoes, oysters,
+the shooting range, the three gyms, trucking, the quarry, the boat and bike schools, taxi fares, paramedic, firefighter
+and vigilante level 12, the freight train, pimping, the stadium events, the three couriers and the bike challenges, valet
+parking. A one-off shows where it is until done.
+
+Three rows open lists of their own: the 30 imports for the docks (the three boards), the 27 races and the 32 houses to
+buy, each green DONE once in.
+
+![pause menu](docs/sa-pause.png)
+![the page on a co-op guest](docs/sa-guest.png)
+![the imports](docs/sa-vehicles.png)
+
+Install: copy `completionist-sa.asi` into the game folder or its `scripts` folder (beside `gta-sa.exe`, with the ASI loader).
+Log `completionist-sa.log`. Any other exe than 1.0 US is left alone, and the log says so. The pages are 30 and 31 of the
+exe's menu table; the co-op extra is the same as in III (the guest shows "THE HOST'S GAME").
+
+**Radar finders**: the **RADAR FINDERS** row's page switches five of them: gang tags (green), snapshots (yellow),
+horseshoes (orange), oysters (blue) and unique stunt jumps (pink). They work as described below for III and Vice City.
+
+**Dodo flare runs**, as below: both shop spots are on Grove Street, a run costs $50,000, and the flare lands on the
+nearest of the finders' things still to do.
+
+![a radar circle, San Andreas](docs/sa-radar.png)
+
 ## Radar finders (III and Vice City)
 
 The checklist page has a **RADAR FINDERS** row. Its page toggles four rows: three finders (hidden packages, unique
@@ -84,9 +111,9 @@ money (by walking into the spot: the host cannot read the guest's keys).
 
 ## Build and test
 
-- `tools/build.sh` builds `build/completionist-iii.asi` and `build/completionist-vc.asi` (clang-cl, MSVC headers and libraries in `/opt/msvc`, or `MSVC=`).
+- `tools/build.sh` builds `build/completionist-iii.asi`, `-vc.asi` and `-sa.asi` (clang-cl, MSVC headers and libraries in `/opt/msvc`, or `MSVC=`).
   The `P100_*` switches below exist only in a test build (`TESTHOOKS=1 tools/build.sh`, into `build/testhooks/`), which the test scripts make themselves.
-- Releases: `.github/workflows/build.yml` builds both on every push; a push to main releases v`VERSION` when `CHANGELOG.md` has its
+- Releases: `.github/workflows/build.yml` builds all three on every push; a push to main releases v`VERSION` when `CHANGELOG.md` has its
   heading and nothing under Unreleased, else a dev prerelease (`tools/package.sh` makes the zips).
 - `tools/test-iii.sh [seconds]` runs it alone, no other mod loaded, in one headless 1.0 game with the co-op repo's runner
   (`COOP_REPO`, default `../gta3-coop-asi`): with `P100_ALONE=1` (test only) the plugin skips the movies and
@@ -96,6 +123,9 @@ money (by walking into the spot: the host cannot read the guest's keys).
 - `tools/test-vc.sh [seconds]` (alone) and `tools/pair-vc.sh [seconds]` (beside `coopvc.asi`): the same for Vice City
   (`COOP_REPO`, default `../gtavc-coop-asi`; the opening cutscene holds the pause menu: wait 200 s); screenshots `vc-pause.png`,
   `vc-page.png`, `vc-guest-pause.png`, `vc-guest-page.png`.
+- `tools/test-sa.sh [seconds]` (alone) and `tools/pair-sa.sh [seconds]` (beside `coopsa.asi`): the same for San Andreas
+  (`COOP_REPO`, default `../gtasa-coop-asi`); the pair script also has the host buy a flare run, `P100_SAVE=1` then saves and
+  loads the game, `P100_TP=60` shoots a finder's radar circle instead (screenshots `sa-*.png`).
 - Vehicle lists: `P100_FAKE=1` marks a few vehicles delivered, `P100_SUB=N` opens list N from the page (`sub.png`,
   `vc-sub.png`); the pair scripts do both (`guest-sub.png`, `vc-guest-sub.png`).
 - Finders: `P100_FIND=1` opens the finders page and turns the stunt jump finder off (`find.png`, `find2.png`,

@@ -1,5 +1,5 @@
 #!/bin/sh
-# build/completionist-iii.asi and build/completionist-vc.asi with clang-cl against the MSVC headers and libs in /opt/msvc (x86, static CRT);
+# build/completionist-{iii,vc,sa}.asi with clang-cl against the MSVC headers and libs in /opt/msvc (x86, static CRT);
 # TESTHOOKS=1 builds the test scripts' copies into build/testhooks/ with the P100_* test switches (never released)
 set -e
 cd "$(dirname "$0")/.."
