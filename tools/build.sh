@@ -22,3 +22,4 @@ one() {	# one <source> <name>
 }
 one iii/completionist-iii.cpp completionist-iii
 one vc/completionist-vc.cpp completionist-vc
+one sa/completionist-sa.cpp completionist-sa

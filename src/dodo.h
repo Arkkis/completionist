@@ -12,7 +12,13 @@
 #include <string.h>
 #include <math.h>
 struct V3 { float x, y, z; };
-enum { DODO_FLARES = 8, DODO_ITEMS = 200, FLARE_PACKAGE = 1, FLARE_JUMP, FLARE_RAMPAGE };
+#ifndef DODO_ITEMS_MAX
+#define DODO_ITEMS_MAX 200
+#endif
+#ifndef DODO_WHAT
+#define DODO_WHAT "hidden package, stunt jump or rampage"
+#endif
+enum { DODO_FLARES = 8, DODO_ITEMS = DODO_ITEMS_MAX, FLARE_PACKAGE = 1, FLARE_JUMP, FLARE_RAMPAGE, FLARE_TAG, FLARE_SNAPSHOT, FLARE_HORSESHOE, FLARE_OYSTER };
 struct DodoItem { uint8_t kind; int16_t index; V3 at; bool hasZ; };
 
 // ---- the game glue (the game's file) ----
@@ -76,7 +82,12 @@ static bool DodoOpen(int k) { return DodoRun(k) || DodoReached(); }	// the fligh
 static bool DodoSpotShown(int k) { return dodoShown && !dodoOff && (DodoRun(k) ? DodoBought() : !DodoBought()); }
 static V3 DodoSpotAt(int k) { return V3{ dodoSpot[k][0], dodoSpot[k][1], dodo.spotFound[k] ? dodo.spotZ[k] : dodoSpot[k][2] }; }
 static float Dist2(const V3 &a, const V3 &b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y); }
-static const char *KindName(int k) { return k == FLARE_PACKAGE ? "package" : k == FLARE_JUMP ? "stunt jump" : "rampage"; }
+static const char *
+KindName(int k)
+{
+	static const char *const names[] = { "package", "stunt jump", "rampage", "tag", "snapshot", "horseshoe", "oyster" };
+	return k >= 1 && k <= COUNT(names) ? names[k - 1] : "thing";
+}
 
 static void
 DodoHelp(const char *s)
@@ -308,7 +319,7 @@ DodoFrame(void)
 		}else if(close && !dodo.helpShown[k]){
 			char t[200], p[16];
 			Price(FLARE_PRICE, p, sizeof(p));
-			snprintf(t, sizeof(t), "Flare run: %s. A plane flies over you and drops a flare on the nearest hidden package, stunt jump or rampage still to do. %s to buy one.", p, guest ? "Walk into it" : "Stand in it and press TAB");
+			snprintf(t, sizeof(t), "Flare run: %s. A plane flies over you and drops a flare on the nearest " DODO_WHAT " still to do. %s to buy one.", p, guest ? "Walk into it" : "Stand in it and press TAB");
 			DodoHelp(DodoRun(k) ? t : guest ? "Dodo flights: $1,000,000. Walk into it to buy them: then flare runs are sold beside it."
 				: "Dodo flights: $1,000,000. Stand in it and press TAB to buy them: then flare runs are sold beside it.");
 			dodo.helpShown[k] = true;
